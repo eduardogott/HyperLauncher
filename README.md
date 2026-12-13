@@ -49,3 +49,7 @@ If `cargo` isn't found in an older terminal, `.\tools\dev.ps1` (or `.\tools\dev.
 | `src-tauri/src/import.rs` | Steam/Epic import, dropped files, image cache |
 | `src-tauri/src/win.rs` | `ShellExecute` launching and icon extraction |
 | `mockup/` | The original clickable mockup |
+
+## License
+
+Code under the [MIT license](LICENSE).

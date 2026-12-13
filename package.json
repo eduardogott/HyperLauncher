@@ -3,6 +3,11 @@
   "private": true,
   "version": "0.1.0",
   "description": "Fullscreen app and game launcher for Windows",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/eduardogott/HyperLauncher.git"
+  },
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",

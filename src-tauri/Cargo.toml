@@ -2,6 +2,8 @@
 name = "hyperlauncher"
 version = "0.1.0"
 description = "Fullscreen app and game launcher for Windows"
+license = "MIT"
+repository = "https://github.com/eduardogott/HyperLauncher"
 edition = "2021"
 
 [build-dependencies]

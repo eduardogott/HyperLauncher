@@ -118,20 +118,35 @@ const STEAM_SKIP: [&str; 6] = [
     "SDK",
 ];
 
-pub fn import_steam(images: &Path) -> Vec<AppInfo> {
-    let Some(root) = steam_root() else { return vec![] };
-    let mut libraries = vec![root.clone()];
-    if let Ok(text) = fs::read_to_string(root.join("steamapps").join("libraryfolders.vdf")) {
-        for p in vdf_values(&text, "path") {
-            let p = PathBuf::from(p);
-            if !libraries.iter().any(|l| l.to_string_lossy().eq_ignore_ascii_case(&p.to_string_lossy())) {
-                libraries.push(p);
-            }
+/// (appid, name) from an appmanifest_*.acf file, or None for tools and runtimes.
+pub fn parse_appmanifest(text: &str) -> Option<(String, String)> {
+    let appid = vdf_values(text, "appid").next()?;
+    let name = vdf_values(text, "name").next()?;
+    if appid == "228980" || STEAM_SKIP.iter().any(|s| name.contains(s)) {
+        return None;
+    }
+    Some((appid, name))
+}
+
+/// Steam's own folder plus every library in libraryfolders.vdf, without repeats.
+pub fn steam_libraries(root: &Path, libraryfolders: &str) -> Vec<PathBuf> {
+    let mut libraries = vec![root.to_path_buf()];
+    for p in vdf_values(libraryfolders, "path") {
+        let p = PathBuf::from(p.replace('/', "\\"));
+        let norm = |x: &Path| x.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
+        if !libraries.iter().any(|l| norm(l) == norm(&p)) {
+            libraries.push(p);
         }
     }
+    libraries
+}
+
+pub fn import_steam(images: &Path) -> Vec<AppInfo> {
+    let Some(root) = steam_root() else { return vec![] };
+    let vdf = fs::read_to_string(root.join("steamapps").join("libraryfolders.vdf")).unwrap_or_default();
 
     let mut out: Vec<AppInfo> = vec![];
-    for lib in libraries {
+    for lib in steam_libraries(&root, &vdf) {
         let Ok(entries) = fs::read_dir(lib.join("steamapps")) else { continue };
         for entry in entries.flatten() {
             let fname = entry.file_name().to_string_lossy().into_owned();
@@ -139,10 +154,8 @@ pub fn import_steam(images: &Path) -> Vec<AppInfo> {
                 continue;
             }
             let Ok(text) = fs::read_to_string(entry.path()) else { continue };
-            let (Some(appid), Some(name)) = (vdf_values(&text, "appid").next(), vdf_values(&text, "name").next()) else {
-                continue;
-            };
-            if appid == "228980" || STEAM_SKIP.iter().any(|s| name.contains(s)) || out.iter().any(|a| a.key == format!("steam:{appid}")) {
+            let Some((appid, name)) = parse_appmanifest(&text) else { continue };
+            if out.iter().any(|a| a.key == format!("steam:{appid}")) {
                 continue;
             }
             let mut info = AppInfo {
@@ -157,7 +170,7 @@ pub fn import_steam(images: &Path) -> Vec<AppInfo> {
             out.push(info);
         }
     }
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|a| a.name.to_lowercase());
     out
 }
 
@@ -174,35 +187,50 @@ pub fn import_epic(images: &Path) -> Vec<AppInfo> {
             continue;
         }
         let Ok(text) = fs::read_to_string(entry.path()) else { continue };
-        let Ok(m) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
-        let s = |k: &str| m.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
-        if m.get("bIsIncompleteInstall").and_then(|v| v.as_bool()).unwrap_or(false) {
-            continue;
+        let Some((mut info, exe)) = parse_epic_manifest(&text) else { continue };
+        if exe.is_file() {
+            info.icon = cache_icon(&exe.to_string_lossy(), images);
         }
-        let is_game = m
-            .get("AppCategories")
-            .and_then(|v| v.as_array())
-            .map_or(true, |cats| cats.iter().any(|c| c.as_str() == Some("games")));
-        if !is_game {
-            continue;
-        }
-        let (name, ns, id, app) = (s("DisplayName"), s("CatalogNamespace"), s("CatalogItemId"), s("AppName"));
-        if name.is_empty() || app.is_empty() {
-            continue;
-        }
-        let exe = PathBuf::from(s("InstallLocation")).join(s("LaunchExecutable"));
-        out.push(AppInfo {
-            key: format!("epic:{app}"),
-            name,
-            target: format!("com.epicgames.launcher://apps/{ns}%3A{id}%3A{app}?action=launch&silent=true"),
-            kind: "game".into(),
-            source: Some("Epic".into()),
-            icon: exe.is_file().then(|| cache_icon(&exe.to_string_lossy(), images)).flatten(),
-            ..Default::default()
-        });
+        out.push(info);
     }
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|a| a.name.to_lowercase());
     out
+}
+
+/// An installed game from an Epic .item manifest, plus its executable (for the icon).
+pub fn parse_epic_manifest(text: &str) -> Option<(AppInfo, PathBuf)> {
+    let m = serde_json::from_str::<serde_json::Value>(text).ok()?;
+    let s = |k: &str| m.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    if m.get("bIsIncompleteInstall").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return None;
+    }
+    let is_game = m
+        .get("AppCategories")
+        .and_then(|v| v.as_array())
+        .is_none_or(|cats| cats.iter().any(|c| c.as_str() == Some("games")));
+    if !is_game {
+        return None;
+    }
+    let (name, ns, id, app) = (s("DisplayName"), s("CatalogNamespace"), s("CatalogItemId"), s("AppName"));
+    if name.is_empty() || app.is_empty() {
+        return None;
+    }
+    let exe = PathBuf::from(s("InstallLocation")).join(s("LaunchExecutable"));
+    let info = AppInfo {
+        key: format!("epic:{app}"),
+        name,
+        target: format!("com.epicgames.launcher://apps/{ns}%3A{id}%3A{app}?action=launch&silent=true"),
+        kind: "game".into(),
+        source: Some("Epic".into()),
+        ..Default::default()
+    };
+    Some((info, exe))
+}
+
+/// The Steam app id in a steam://rungameid/… link.
+pub fn steam_appid_from_url(url: &str) -> Option<String> {
+    let id = url.strip_prefix("steam://rungameid/")?.trim_end_matches('/');
+    (!id.is_empty() && id.chars().all(|c| c.is_ascii_digit())).then(|| id.to_string())
 }
 
 // ---------------------------------------------------------------- dropped files
@@ -231,7 +259,7 @@ pub fn inspect(path: &str, images: &Path) -> AppInfo {
             if let Some(icon_file) = ini_value(&text, "IconFile").filter(|f| Path::new(f).is_file()) {
                 info.icon = cache_icon(&icon_file, images);
             }
-            if let Some(appid) = url.strip_prefix("steam://rungameid/").map(|s| s.trim_end_matches('/').to_string()) {
+            if let Some(appid) = steam_appid_from_url(&url) {
                 info.key = format!("steam:{appid}");
                 info.kind = "game".into();
                 info.source = Some("Steam".into());
@@ -253,5 +281,113 @@ pub fn inspect(path: &str, images: &Path) -> AppInfo {
         kind: "app".into(),
         icon: cache_icon(path, images),
         ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("hyperlauncher-test-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    const MANIFEST: &str = r#""AppState"
+{
+	"appid"		"1245620"
+	"Universe"		"1"
+	"name"		"ELDEN RING"
+	"StateFlags"		"4"
+	"UserConfig"
+	{
+		"name"		"not this one"
+	}
+}"#;
+
+    #[test]
+    fn reads_steam_manifest() {
+        assert_eq!(parse_appmanifest(MANIFEST), Some(("1245620".into(), "ELDEN RING".into())));
+    }
+
+    #[test]
+    fn skips_steam_tools() {
+        let redist = MANIFEST.replace("1245620", "228980");
+        assert_eq!(parse_appmanifest(&redist), None);
+        let proton = MANIFEST.replace("ELDEN RING", "Proton 9.0");
+        assert_eq!(parse_appmanifest(&proton), None);
+        assert_eq!(parse_appmanifest("\"AppState\" { }"), None);
+    }
+
+    #[test]
+    fn lists_steam_libraries_once() {
+        let vdf = r#""libraryfolders"
+{
+	"0" { "path"		"C:\\Program Files (x86)\\Steam" }
+	"1" { "path"		"D:\\SteamLibrary" }
+	"2" { "path"		"d:\\steamlibrary\\" }
+}"#;
+        // The vdf above has its entries on one line each, like real files have them on their own lines.
+        let vdf = vdf.replace("{ \"path\"", "{\n\"path\"").replace("\" }", "\"\n}");
+        let libs = steam_libraries(Path::new("c:/program files (x86)/steam"), &vdf);
+        let libs: Vec<String> = libs.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        assert_eq!(libs, vec!["c:/program files (x86)/steam".to_string(), "D:\\SteamLibrary".to_string()]);
+    }
+
+    #[test]
+    fn finds_steam_art_in_new_and_old_cache_layouts() {
+        let root = temp_dir("steamart");
+        let cache = root.join("appcache").join("librarycache");
+        fs::create_dir_all(cache.join("730").join("abc123")).unwrap();
+        fs::write(cache.join("730").join("abc123").join("library_600x900.jpg"), b"x").unwrap();
+        fs::write(cache.join("440_library_600x900.jpg"), b"x").unwrap();
+        assert!(steam_image(&root, "730", "library_600x900.jpg").is_some());
+        assert!(steam_image(&root, "440", "library_600x900.jpg").is_some());
+        assert!(steam_image(&root, "570", "library_600x900.jpg").is_none());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn reads_epic_manifest() {
+        let item = r#"{ "DisplayName": "Alan Wake 2", "AppName": "Dill", "CatalogNamespace": "ns1", "CatalogItemId": "id1",
+            "InstallLocation": "C:\\Games\\AlanWake2", "LaunchExecutable": "AlanWake2.exe", "AppCategories": ["public", "games"] }"#;
+        let (info, exe) = parse_epic_manifest(item).unwrap();
+        assert_eq!(info.key, "epic:Dill");
+        assert_eq!(info.target, "com.epicgames.launcher://apps/ns1%3Aid1%3ADill?action=launch&silent=true");
+        assert_eq!(exe, PathBuf::from("C:\\Games\\AlanWake2\\AlanWake2.exe"));
+    }
+
+    #[test]
+    fn skips_epic_non_games_and_unfinished_installs() {
+        let engine = r#"{ "DisplayName": "Unreal Engine", "AppName": "UE_5", "AppCategories": ["engines"] }"#;
+        assert!(parse_epic_manifest(engine).is_none());
+        let partial = r#"{ "DisplayName": "Game", "AppName": "G", "bIsIncompleteInstall": true }"#;
+        assert!(parse_epic_manifest(partial).is_none());
+        assert!(parse_epic_manifest("not json").is_none());
+    }
+
+    #[test]
+    fn reads_internet_shortcuts() {
+        let url = "[InternetShortcut]\r\nIDList=\r\nURL=steam://rungameid/730\r\nIconFile=C:\\Steam\\730.ico\r\n";
+        assert_eq!(ini_value(url, "url").as_deref(), Some("steam://rungameid/730"));
+        assert_eq!(ini_value(url, "IconFile").as_deref(), Some("C:\\Steam\\730.ico"));
+        assert_eq!(steam_appid_from_url("steam://rungameid/730/"), Some("730".into()));
+        assert_eq!(steam_appid_from_url("steam://open/library"), None);
+    }
+
+    #[test]
+    fn caches_images_and_refreshes_when_changed() {
+        let dir = temp_dir("cache");
+        let src = dir.join("cover.JPG");
+        fs::write(&src, b"one").unwrap();
+        let out = cache_image(&src, &dir, "steam-1-cover").unwrap();
+        assert!(out.ends_with("steam-1-cover.jpg"));
+        fs::write(&src, b"longer").unwrap();
+        cache_image(&src, &dir, "steam-1-cover").unwrap();
+        assert_eq!(fs::read(&out).unwrap(), b"longer");
+        assert!(cache_image(&dir.join("missing.png"), &dir, "x").is_none());
+        let _ = fs::remove_dir_all(dir);
     }
 }

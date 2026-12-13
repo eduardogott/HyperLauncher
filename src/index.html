@@ -11,8 +11,8 @@
   <div class="desktop" id="desktop">
     <div class="wallpaper"></div>
     <div class="desktop-hint">
-      <div class="hint-title" id="hintTitle">HyperLauncher is hidden</div>
-      <div>Open it with <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> or the taskbar icon.</div>
+      <div class="hint-title" id="hintTitle" data-i18n="hiddenTitle">HyperLauncher is hidden</div>
+      <div data-i18n-html="hiddenHint"></div>
     </div>
     <div class="taskbar">
       <button class="tb-btn pinned" id="pinnedBtn" title="HyperLauncher"><svg viewBox="0 0 20 20"><use href="#logo"/></svg></button>
@@ -31,18 +31,19 @@
       <div class="top-actions">
         <label class="search">
           <svg viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-          <input id="search" placeholder="Type to search" autocomplete="off" spellcheck="false">
+          <input id="search" data-i18n-ph="searchPh" autocomplete="off" spellcheck="false">
         </label>
-        <div class="mode-toggle" id="modeToggle" title="Switch view (Ctrl+M)">
+        <button class="update-btn" id="updateBtn" hidden></button>
+        <div class="mode-toggle" id="modeToggle" data-i18n-title="switchView">
           <span class="mode-thumb"></span>
-          <button data-mode="tiles" aria-label="Tiles">
+          <button data-mode="tiles" data-i18n-aria="tilesLbl">
             <svg viewBox="0 0 20 20"><rect x="2" y="2" width="7" height="7" rx="1.5"/><rect x="11" y="2" width="7" height="16" rx="1.5"/><rect x="2" y="11" width="7" height="7" rx="1.5"/></svg>
           </button>
-          <button data-mode="carousel" aria-label="Carousel">
+          <button data-mode="carousel" data-i18n-aria="carouselLbl">
             <svg viewBox="0 0 20 20"><rect x="6" y="3" width="8" height="14" rx="1.5"/><rect x="1" y="6" width="3.5" height="8" rx="1" opacity=".55"/><rect x="15.5" y="6" width="3.5" height="8" rx="1" opacity=".55"/></svg>
           </button>
         </div>
-        <button class="icon-btn" id="settingsBtn" title="Settings">
+        <button class="icon-btn" id="settingsBtn" data-i18n-title="settings">
           <svg viewBox="0 0 20 20"><path fill="currentColor" d="M11.3 1.5l.4 2.2c.6.2 1.1.5 1.6.9l2.1-.8 1.3 2.3-1.7 1.4c.1.6.1 1.2 0 1.8l1.7 1.4-1.3 2.3-2.1-.8c-.5.4-1 .7-1.6.9l-.4 2.2H8.7l-.4-2.2c-.6-.2-1.1-.5-1.6-.9l-2.1.8-1.3-2.3L5 9.3a5 5 0 010-1.8L3.3 6.1l1.3-2.3 2.1.8c.5-.4 1-.7 1.6-.9l.4-2.2h2.6zM10 6.2a2.6 2.6 0 100 5.2 2.6 2.6 0 000-5.2z" transform="translate(0 1)"/></svg>
         </button>
       </div>
@@ -51,10 +52,10 @@
     <main class="stage" id="stage">
       <section class="view tiles-view" id="tilesView">
         <div class="welcome" id="welcome">
-          <b>Welcome!</b> Drag any app or shortcut onto this window, or import your games.
+          <span data-i18n-html="welcome"></span>
           <span class="welcome-actions">
-            <button class="pill" data-import="steam">Import Steam games</button>
-            <button class="pill" data-import="epic">Import Epic games</button>
+            <button class="pill" data-import="steam" data-i18n="importSteam"></button>
+            <button class="pill" data-import="epic" data-i18n="importEpic"></button>
           </span>
         </div>
         <div class="grid-head" id="gridHead"></div>
@@ -64,8 +65,8 @@
 
       <section class="view carousel-view" id="carouselView">
         <div class="track" id="track"></div>
-        <button class="car-nav prev" id="carPrev" aria-label="Previous">‹</button>
-        <button class="car-nav next" id="carNext" aria-label="Next">›</button>
+        <button class="car-nav prev" id="carPrev" data-i18n-aria="prev">‹</button>
+        <button class="car-nav next" id="carNext" data-i18n-aria="next">›</button>
         <div class="carousel-info" id="carouselInfo">
           <h1 id="ciTitle"></h1>
           <p id="ciMeta"></p>
@@ -77,7 +78,13 @@
     <footer class="hints" id="hints"></footer>
   </div>
 
-  <div class="drop-overlay" id="dropOverlay"><div>Drop to add to <b id="dropTab"></b></div></div>
+  <div class="drop-overlay" id="dropOverlay"><div><span data-i18n="dropTo"></span> <b id="dropTab"></b></div></div>
+  <div class="folder-layer" id="folderLayer">
+    <div class="folder-panel" id="folderPanel">
+      <input class="folder-name" id="folderName" data-i18n-ph="folderNamePh" autocomplete="off" spellcheck="false">
+      <div class="grid folder-grid" id="folderGrid"></div>
+    </div>
+  </div>
   <div class="ctx" id="ctx"></div>
   <div class="modal-backdrop" id="modalBackdrop"><div class="modal" id="modal"></div></div>
   <div class="toast" id="toast"></div>
@@ -92,6 +99,8 @@
     </defs>
   </svg>
 
+  <script src="i18n.js"></script>
+  <script src="search.js"></script>
   <script src="bridge.js"></script>
   <script src="app.js"></script>
 </body>

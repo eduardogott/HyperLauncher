@@ -1,6 +1,6 @@
 [package]
 name = "hyperlauncher"
-version = "0.1.0"
+version = "0.2.0"
 description = "Fullscreen app and game launcher for Windows"
 license = "MIT"
 repository = "https://github.com/eduardogott/HyperLauncher"
@@ -15,16 +15,20 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-dialog = "2"
+tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 winreg = "0.55"
 png = "0.17"
+ureq = { version = "2", features = ["json"] }
 windows = { version = "0.61", features = [
   "Win32_Foundation",
+  "Win32_Globalization",
   "Win32_Graphics_Gdi",
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
   "Win32_UI_Controls",
+  "Win32_UI_Input_XboxController",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }

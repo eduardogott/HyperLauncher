@@ -21,6 +21,14 @@ window.Bridge = (() => {
       setHotkey: (hotkey) => invoke('set_hotkey', { hotkey }),
       getAutostart: () => invoke('get_autostart'),
       setAutostart: (enabled) => invoke('set_autostart', { enabled }),
+      sgdbFetch: (key, app) => invoke('sgdb_fetch', { key, name: app.name, target: app.target || null }),
+      setTrayLanguage: (lang) => invoke('set_tray_language', { lang }),
+      setGamepadOpen: (enabled) => invoke('set_gamepad_open', { enabled }),
+      setZoom: (scale) => invoke('set_zoom', { scale }),
+      monitorHeight: () => invoke('monitor_height'),
+      systemLocale: () => invoke('system_locale'),
+      checkUpdate: () => invoke('check_update'),
+      installUpdate: () => invoke('install_update'),
       hide: () => invoke('hide_launcher'),
       quit: () => invoke('quit_app'),
       getVersion: () => T.app.getVersion(),
@@ -28,7 +36,36 @@ window.Bridge = (() => {
       onShown: (cb) => T.event.listen('launcher-shown', cb),
       onFocusChanged: (cb) => T.window.getCurrentWindow().onFocusChanged(({ payload }) => cb(payload)),
       onFileDrop: (cb) => T.webview.getCurrentWebview().onDragDropEvent(({ payload }) => cb(payload)),
+      onGamepad: (cb) => T.event.listen('gamepad', ({ payload }) => cb(payload)),
     };
+  }
+
+  // Browser preview only: read controllers with the web Gamepad API and report the same
+  // button names the Rust side sends ("up", "a", "lb", ...).
+  function pollGamepads(cb) {
+    const NAMES = { 0: 'a', 1: 'b', 2: 'x', 3: 'y', 4: 'lb', 5: 'rb', 8: 'back', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
+    const prev = {};
+    const held = {};
+    const loop = () => {
+      for (const pad of navigator.getGamepads ? navigator.getGamepads() : []) {
+        if (!pad) continue;
+        const now = new Set();
+        pad.buttons.forEach((b, i) => b.pressed && NAMES[i] && now.add(NAMES[i]));
+        const [x = 0, y = 0] = pad.axes;
+        if (x > 0.5) now.add('right');
+        if (x < -0.5) now.add('left');
+        if (y > 0.5) now.add('down');
+        if (y < -0.5) now.add('up');
+        const before = prev[pad.index] || new Set();
+        for (const n of now) if (!before.has(n)) { cb(n); held[n] = performance.now() + 420; }
+        for (const n of ['up', 'down', 'left', 'right']) {
+          if (now.has(n) && before.has(n) && performance.now() > held[n]) { cb(n); held[n] = performance.now() + 110; }
+        }
+        prev[pad.index] = now;
+      }
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
   }
 
   // ---------- browser preview ----------
@@ -53,6 +90,12 @@ window.Bridge = (() => {
     ],
   };
   sample.apps.forEach((x, i) => (x.id = 'a' + i));
+  sample.apps.find((x) => x.name === 'VS Code').aliases = 'vscode, code';
+  [['Elden Ring', 2], ['Word', 30], ['Hades II', 26 * 60], ['Discord', 3 * 24 * 60]].forEach(([n, min]) => {
+    sample.apps.find((x) => x.name === n).lastLaunched = Date.now() - min * 60000;
+  });
+  sample.apps.push({ id: 'f1', kind: 'folder', name: 'Internet', size: 's', tabs: ['tools'] });
+  for (const n of ['Discord', 'Firefox']) sample.apps.find((x) => x.name === n).folder = 'f1';
 
   let shownCb = () => {};
   const fakeGames = ['Portal 2', 'Celeste', 'Dead Cells'].map((name, i) => ({
@@ -73,6 +116,14 @@ window.Bridge = (() => {
     setHotkey: async (hotkey) => ({ hotkey, ok: true }),
     getAutostart: async () => false,
     setAutostart: async () => {},
+    sgdbFetch: async (key) => { if (!key) throw 'sgdb_key'; throw 'sgdb_net|preview'; },
+    setTrayLanguage: async () => {},
+    setGamepadOpen: async () => {},
+    setZoom: async (scale) => { document.documentElement.style.zoom = scale; },
+    monitorHeight: async () => innerHeight,
+    systemLocale: async () => navigator.language,
+    checkUpdate: async () => null,
+    installUpdate: async () => {},
     hide: async () => {},
     quit: async () => {},
     getVersion: async () => 'preview',
@@ -80,6 +131,7 @@ window.Bridge = (() => {
     onShown: (cb) => { shownCb = cb; },
     onFocusChanged: () => {},
     onFileDrop: () => {},
+    onGamepad: (cb) => pollGamepads(cb),
     _show: () => shownCb(),
   };
 })();

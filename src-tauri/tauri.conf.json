@@ -45,5 +45,12 @@
     "windows": {
       "nsis": { "installMode": "currentUser" }
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDMzMjI2MUY1Mzk1MDk3NTgKUldSWWwxQTU5V0VpTTJ5czBaRGVGWnUxeExZaTJoSWRMdkZiQnZYbTVnQTNCdkkvMzZGWEpkQnQK",
+      "endpoints": ["https://github.com/eduardogott/HyperLauncher/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
   }
 }

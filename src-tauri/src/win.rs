@@ -22,6 +22,14 @@ use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, I
 
 /// Opens a file, shortcut, folder or URL the same way double-clicking it would.
 /// `admin` uses the "runas" verb, which shows the UAC prompt.
+/// The user's Windows regional format, like "pt-BR". Used for "Same as Windows": many people
+/// keep Windows itself in English but set their country and language here.
+pub fn user_locale() -> Option<String> {
+    let mut buf = [0u16; 85]; // LOCALE_NAME_MAX_LENGTH
+    let n = unsafe { windows::Win32::Globalization::GetUserDefaultLocaleName(&mut buf) };
+    (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
+}
+
 pub fn shell_open(target: &str, args: Option<&str>, dir: Option<&str>, admin: bool) -> Result<(), String> {
     let verb = HSTRING::from(if admin { "runas" } else { "open" });
     let file = HSTRING::from(target);
@@ -53,12 +61,13 @@ pub fn shell_open(target: &str, args: Option<&str>, dir: Option<&str>, admin: bo
     if code > 32 {
         Ok(())
     } else {
+        // Error codes the page turns into translated messages ("code|detail").
         Err(match code {
-            2 | 3 => format!("Could not find \"{target}\""),
-            5 => "Access denied (or the admin prompt was cancelled)".into(),
-            31 => "No program is associated with this file or link".into(),
-            1223 => "Cancelled".into(),
-            _ => format!("Windows could not open it (error {code})"),
+            2 | 3 => format!("not_found|{target}"),
+            5 => "access_denied".into(),
+            31 => "no_assoc".into(),
+            1223 => "cancelled".into(),
+            _ => format!("shell|{code}"),
         })
     }
 }
@@ -86,7 +95,7 @@ pub fn save_icon_png(path: &str, out: &Path) -> Result<(), String> {
         for size in [SHIL_JUMBO, SHIL_EXTRALARGE] {
             let Some(img) = icon_from_list(size as i32, info.iIcon) else { continue };
             let img = crop_to_content(img);
-            let bigger = best.as_ref().map_or(true, |b| img.0 > b.0);
+            let bigger = best.as_ref().is_none_or(|b| img.0 > b.0);
             if bigger {
                 best = Some(img);
             }
@@ -101,21 +110,23 @@ pub fn save_icon_png(path: &str, out: &Path) -> Result<(), String> {
 
 unsafe fn icon_from_list(list: i32, index: i32) -> Option<(u32, u32, Vec<u8>)> {
     let images: IImageList = SHGetImageList(list).ok()?;
-    let hicon: HICON = images.GetIcon(index, ILD_TRANSPARENT.0 as u32).ok()?;
+    let hicon: HICON = images.GetIcon(index, ILD_TRANSPARENT.0).ok()?;
     let rgba = hicon_to_rgba(hicon);
     let _ = DestroyIcon(hicon);
     rgba
 }
 
 unsafe fn bitmap_bits(bmp: HBITMAP, w: i32, h: i32) -> Option<Vec<u8>> {
-    let mut bi = BITMAPINFO::default();
-    bi.bmiHeader = BITMAPINFOHEADER {
-        biSize: size_of::<BITMAPINFOHEADER>() as u32,
-        biWidth: w,
-        biHeight: -h, // top-down rows
-        biPlanes: 1,
-        biBitCount: 32,
-        biCompression: BI_RGB.0,
+    let mut bi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h, // top-down rows
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let mut buf = vec![0u8; (w * h * 4) as usize];
@@ -142,13 +153,13 @@ unsafe fn hicon_to_rgba(hicon: HICON) -> Option<(u32, u32, Vec<u8>)> {
         let mut px = bitmap_bits(color, w, h)?;
 
         // Icons without an alpha channel use the mask for transparency.
-        if px.chunks_exact(4).all(|p| p[3] == 0) {
+        if px.as_chunks::<4>().0.iter().all(|p| p[3] == 0) {
             let m = bitmap_bits(mask, w, h)?;
-            for (p, mp) in px.chunks_exact_mut(4).zip(m.chunks_exact(4)) {
+            for (p, mp) in px.as_chunks_mut::<4>().0.iter_mut().zip(m.as_chunks::<4>().0) {
                 p[3] = if mp[0] == 0 { 255 } else { 0 };
             }
         }
-        for p in px.chunks_exact_mut(4) {
+        for p in px.as_chunks_mut::<4>().0 {
             p.swap(0, 2); // BGRA -> RGBA
         }
         Some((w as u32, h as u32, px))
@@ -180,12 +191,10 @@ fn crop_to_content((w, h, px): (u32, u32, Vec<u8>)) -> (u32, u32, Vec<u8>) {
         return (w, h, px);
     }
     // Keep it square so the icon is not stretched later.
-    let side = (x1 - x0 + 1).max(y1 - y0 + 1);
-    let cx = (x0 + x1) / 2;
-    let cy = (y0 + y1) / 2;
-    let sx = cx.saturating_sub(side / 2).min(w.saturating_sub(side));
-    let sy = cy.saturating_sub(side / 2).min(h.saturating_sub(side));
-    let side = side.min(w).min(h);
+    let (cw, ch) = (x1 - x0 + 1, y1 - y0 + 1);
+    let side = cw.max(ch).min(w).min(h);
+    let sx = x0.saturating_sub((side - cw.min(side)) / 2).min(w - side);
+    let sy = y0.saturating_sub((side - ch.min(side)) / 2).min(h - side);
     let mut out = Vec::with_capacity((side * side * 4) as usize);
     for y in sy..sy + side {
         let start = ((y * w + sx) * 4) as usize;
@@ -201,4 +210,37 @@ fn write_png(path: &Path, w: u32, h: u32, data: &[u8]) -> Result<(), String> {
     enc.set_depth(png::BitDepth::Eight);
     let mut writer = enc.write_header().map_err(|e| e.to_string())?;
     writer.write_image_data(data).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn img(w: u32, h: u32, opaque: &[(u32, u32)]) -> (u32, u32, Vec<u8>) {
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        for &(x, y) in opaque {
+            px[((y * w + x) * 4 + 3) as usize] = 255;
+        }
+        (w, h, px)
+    }
+
+    #[test]
+    fn crops_transparent_border_to_a_square() {
+        let (w, h, px) = crop_to_content(img(16, 16, &[(4, 4), (7, 5)]));
+        assert_eq!((w, h), (4, 4));
+        assert_eq!(px.len(), 4 * 4 * 4);
+        assert_eq!(px.as_chunks::<4>().0.iter().filter(|p| p[3] == 255).count(), 2, "both opaque pixels kept");
+    }
+
+    #[test]
+    fn leaves_fully_transparent_images_alone() {
+        let (w, h, _) = crop_to_content(img(8, 8, &[]));
+        assert_eq!((w, h), (8, 8));
+    }
+
+    #[test]
+    fn keeps_square_inside_the_image_near_edges() {
+        let (w, h, _) = crop_to_content(img(10, 10, &[(0, 0), (9, 2)]));
+        assert_eq!((w, h), (10, 10));
+    }
 }

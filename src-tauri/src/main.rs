@@ -1,14 +1,17 @@
 // Hide the console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod gamepad;
 mod import;
+mod sgdb;
 mod win;
 
 use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -17,7 +20,9 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, Position, Size, WebviewWindow, WindowEvent, Wry};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_updater::UpdaterExt;
 
+use gamepad::GamepadSettings;
 use import::AppInfo;
 
 const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Space";
@@ -30,7 +35,15 @@ struct HotkeyStatus {
 
 struct HotkeyState(Mutex<HotkeyStatus>);
 struct TrayItems {
+    open: MenuItem<Wry>,
     autostart: CheckMenuItem<Wry>,
+    quit: MenuItem<Wry>,
+}
+
+#[derive(Serialize)]
+struct UpdateInfo {
+    version: String,
+    notes: Option<String>,
 }
 
 // ---------------------------------------------------------------- window
@@ -71,9 +84,20 @@ fn hide_window(app: &AppHandle) {
     }
 }
 
+/// Keyboard shortcut and tray: a visible but unfocused launcher is brought forward, not hidden.
 fn toggle_launcher(app: &AppHandle) {
     let Some(w) = main_window(app) else { return };
     if w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) {
+        hide_window(app);
+    } else {
+        show_launcher(app);
+    }
+}
+
+/// Controller combo: Windows may refuse to give the window focus, so only visibility counts.
+pub fn toggle_visible(app: &AppHandle) {
+    let Some(w) = main_window(app) else { return };
+    if w.is_visible().unwrap_or(false) {
         hide_window(app);
     } else {
         show_launcher(app);
@@ -100,10 +124,10 @@ fn read_config(app: &AppHandle) -> Option<Value> {
 // ---------------------------------------------------------------- hotkey
 
 fn register_hotkey(app: &AppHandle, hotkey: &str) -> Result<(), String> {
-    let shortcut: Shortcut = hotkey.parse().map_err(|_| format!("\"{hotkey}\" is not a valid shortcut"))?;
+    let shortcut: Shortcut = hotkey.parse().map_err(|_| format!("hotkey_invalid|{hotkey}"))?;
     let gs = app.global_shortcut();
     let _ = gs.unregister_all();
-    gs.register(shortcut).map_err(|_| format!("{hotkey} is already used by another program"))
+    gs.register(shortcut).map_err(|_| format!("hotkey_taken|{hotkey}"))
 }
 
 // ---------------------------------------------------------------- commands
@@ -131,7 +155,7 @@ fn launch(target: String, args: Option<String>, work_dir: Option<String>, admin:
 #[tauri::command]
 fn open_location(target: String) -> Result<(), String> {
     if !PathBuf::from(&target).exists() {
-        return Err("This item is a link, not a file on disk".into());
+        return Err("not_file".into());
     }
     Command::new("explorer")
         .raw_arg(format!("/select,\"{target}\""))
@@ -164,7 +188,17 @@ fn import_image(app: AppHandle, path: String) -> Result<String, String> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    import::cache_image(&PathBuf::from(&path), &dir, &format!("custom-{stamp}")).ok_or("Could not read that image".into())
+    import::cache_image(&PathBuf::from(&path), &dir, &format!("custom-{stamp}")).ok_or_else(|| "image_read".into())
+}
+
+/// Downloads art from SteamGridDB. `target` lets Steam games be matched by app id.
+#[tauri::command]
+async fn sgdb_fetch(app: AppHandle, key: String, name: String, target: Option<String>) -> Result<sgdb::Art, String> {
+    let dir = images_dir(&app)?;
+    let appid = target.as_deref().and_then(import::steam_appid_from_url);
+    tauri::async_runtime::spawn_blocking(move || sgdb::fetch(&key, &name, appid.as_deref(), &dir))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -206,6 +240,61 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
     r.map_err(|e| e.to_string())
 }
 
+/// Tray menu texts follow the language picked in the page.
+#[tauri::command]
+fn set_tray_language(app: AppHandle, lang: String) {
+    let (open, autostart, quit) = tray_texts(&lang);
+    if let Some(t) = app.try_state::<TrayItems>() {
+        let _ = t.open.set_text(open);
+        let _ = t.autostart.set_text(autostart);
+        let _ = t.quit.set_text(quit);
+    }
+}
+
+#[tauri::command]
+fn set_gamepad_open(state: tauri::State<GamepadSettings>, enabled: bool) {
+    state.open_combo.store(enabled, Ordering::Relaxed);
+}
+
+#[tauri::command]
+fn system_locale() -> Option<String> {
+    win::user_locale()
+}
+
+/// Height of the launcher's monitor in Windows' scaled pixels, for automatic sizing.
+#[tauri::command]
+fn monitor_height(app: AppHandle) -> Option<f64> {
+    let m = main_window(&app)?.current_monitor().ok()??;
+    Some(m.size().height as f64 / m.scale_factor())
+}
+
+/// Scales the whole page, like the browser's zoom.
+#[tauri::command]
+fn set_zoom(app: AppHandle, scale: f64) -> Result<(), String> {
+    let w = main_window(&app).ok_or("no window")?;
+    w.set_zoom(scale.clamp(0.5, 3.0)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn check_update(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
+    let update = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| format!("update|{e}"))?;
+    Ok(update.map(|u| UpdateInfo { version: u.version.clone(), notes: u.body.clone() }))
+}
+
+/// Downloads and runs the new installer; the app closes and the installer reopens it.
+#[tauri::command]
+async fn install_update(app: AppHandle) -> Result<(), String> {
+    let update = app
+        .updater()
+        .map_err(|e| e.to_string())?
+        .check()
+        .await
+        .map_err(|e| format!("update|{e}"))?
+        .ok_or("update_none")?;
+    update.download_and_install(|_, _| {}, || {}).await.map_err(|e| format!("update|{e}"))?;
+    app.restart();
+}
+
 #[tauri::command]
 fn hide_launcher(app: AppHandle) {
     hide_window(&app);
@@ -218,22 +307,31 @@ fn quit_app(app: AppHandle) {
 
 // ---------------------------------------------------------------- tray
 
+fn tray_texts(lang: &str) -> (&'static str, &'static str, &'static str) {
+    if lang.starts_with("pt") {
+        ("Abrir o HyperLauncher", "Iniciar com o Windows", "Sair")
+    } else {
+        ("Open HyperLauncher", "Start with Windows", "Quit")
+    }
+}
+
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open launcher", true, None::<&str>)?;
+    let (open_t, autostart_t, quit_t) = tray_texts("en");
+    let open = MenuItem::with_id(app, "open", open_t, true, None::<&str>)?;
     let autostart = CheckMenuItem::with_id(
         app,
         "autostart",
-        "Start with Windows",
+        autostart_t,
         true,
         app.autolaunch().is_enabled().unwrap_or(false),
         None::<&str>,
     )?;
-    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", quit_t, true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
         &[&open, &PredefinedMenuItem::separator(app)?, &autostart, &PredefinedMenuItem::separator(app)?, &quit],
     )?;
-    app.manage(TrayItems { autostart });
+    app.manage(TrayItems { open, autostart, quit });
 
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("HyperLauncher")
@@ -264,6 +362,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 // ---------------------------------------------------------------- main
 
 fn main() {
+    let gamepad_settings = GamepadSettings { open_combo: Arc::new(AtomicBool::new(true)) };
+
     tauri::Builder::default()
         // Must be first: a second copy (e.g. the pinned taskbar icon) just shows this one.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| show_launcher(app)))
@@ -278,15 +378,23 @@ fn main() {
         )
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(HotkeyState(Mutex::new(HotkeyStatus { hotkey: DEFAULT_HOTKEY.into(), ok: false })))
-        .setup(|app| {
+        .manage(gamepad_settings.clone())
+        .setup(move |app| {
             let handle = app.handle().clone();
+            let config = read_config(&handle);
 
-            let hotkey = read_config(&handle)
+            let hotkey = config
+                .as_ref()
                 .and_then(|c| c.get("hotkey").and_then(|h| h.as_str()).map(String::from))
                 .unwrap_or_else(|| DEFAULT_HOTKEY.into());
             let ok = register_hotkey(&handle, &hotkey).is_ok();
             *handle.state::<HotkeyState>().0.lock().unwrap() = HotkeyStatus { hotkey, ok };
+
+            let combo = config.as_ref().and_then(|c| c.get("gamepadOpen")).and_then(|v| v.as_bool()).unwrap_or(true);
+            gamepad_settings.open_combo.store(combo, Ordering::Relaxed);
+            gamepad::start(handle.clone(), gamepad_settings.clone());
 
             build_tray(&handle)?;
 
@@ -312,10 +420,18 @@ fn main() {
             import_steam,
             import_epic,
             import_image,
+            sgdb_fetch,
             get_hotkey,
             set_hotkey,
             get_autostart,
             set_autostart,
+            set_tray_language,
+            set_gamepad_open,
+            set_zoom,
+            monitor_height,
+            system_locale,
+            check_update,
+            install_update,
             hide_launcher,
             quit_app,
         ])

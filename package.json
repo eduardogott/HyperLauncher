@@ -1,0 +1,16 @@
+{
+  "name": "hyperlauncher",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Fullscreen app and game launcher for Windows",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "ui": "node tools/serve.js src",
+    "set-version": "node tools/set-version.js"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

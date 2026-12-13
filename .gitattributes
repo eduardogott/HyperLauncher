@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.ps1 text eol=crlf
+# Cópia do protótipo inicial, mantida só como referência
+mockup/** linguist-documentation=true

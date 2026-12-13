@@ -1,0 +1,324 @@
+// Hide the console window in release builds.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod import;
+mod win;
+
+use std::fs;
+use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::Mutex;
+
+use serde::Serialize;
+use serde_json::Value;
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, Position, Size, WebviewWindow, WindowEvent, Wry};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+use import::AppInfo;
+
+const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Space";
+
+#[derive(Serialize, Clone)]
+struct HotkeyStatus {
+    hotkey: String,
+    ok: bool,
+}
+
+struct HotkeyState(Mutex<HotkeyStatus>);
+struct TrayItems {
+    autostart: CheckMenuItem<Wry>,
+}
+
+// ---------------------------------------------------------------- window
+
+fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
+    app.get_webview_window("main")
+}
+
+/// Covers the whole monitor the mouse is on.
+fn fit_to_cursor_monitor(app: &AppHandle, w: &WebviewWindow) {
+    let Ok(cursor) = app.cursor_position() else { return };
+    let Ok(monitors) = w.available_monitors() else { return };
+    let hit = monitors.iter().find(|m| {
+        let (p, s) = (m.position(), m.size());
+        cursor.x >= p.x as f64
+            && cursor.x < p.x as f64 + s.width as f64
+            && cursor.y >= p.y as f64
+            && cursor.y < p.y as f64 + s.height as f64
+    });
+    if let Some(m) = hit.or(monitors.first()) {
+        let _ = w.set_position(Position::Physical(*m.position()));
+        let _ = w.set_size(Size::Physical(*m.size()));
+    }
+}
+
+fn show_launcher(app: &AppHandle) {
+    let Some(w) = main_window(app) else { return };
+    fit_to_cursor_monitor(app, &w);
+    let _ = w.show();
+    let _ = w.unminimize();
+    let _ = w.set_focus();
+    let _ = w.emit("launcher-shown", ());
+}
+
+fn hide_window(app: &AppHandle) {
+    if let Some(w) = main_window(app) {
+        let _ = w.hide();
+    }
+}
+
+fn toggle_launcher(app: &AppHandle) {
+    let Some(w) = main_window(app) else { return };
+    if w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) {
+        hide_window(app);
+    } else {
+        show_launcher(app);
+    }
+}
+
+// ---------------------------------------------------------------- config & paths
+
+fn config_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_config_dir().ok().map(|d| d.join("config.json"))
+}
+
+fn images_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("images");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+fn read_config(app: &AppHandle) -> Option<Value> {
+    let text = fs::read_to_string(config_path(app)?).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+// ---------------------------------------------------------------- hotkey
+
+fn register_hotkey(app: &AppHandle, hotkey: &str) -> Result<(), String> {
+    let shortcut: Shortcut = hotkey.parse().map_err(|_| format!("\"{hotkey}\" is not a valid shortcut"))?;
+    let gs = app.global_shortcut();
+    let _ = gs.unregister_all();
+    gs.register(shortcut).map_err(|_| format!("{hotkey} is already used by another program"))
+}
+
+// ---------------------------------------------------------------- commands
+
+#[tauri::command]
+fn load_config(app: AppHandle) -> Option<Value> {
+    read_config(&app)
+}
+
+#[tauri::command]
+fn save_config(app: AppHandle, config: Value) -> Result<(), String> {
+    let path = config_path(&app).ok_or("no config folder")?;
+    fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    let text = serde_json::to_vec_pretty(&config).map_err(|e| e.to_string())?;
+    fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, &path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn launch(target: String, args: Option<String>, work_dir: Option<String>, admin: Option<bool>) -> Result<(), String> {
+    win::shell_open(&target, args.as_deref(), work_dir.as_deref(), admin.unwrap_or(false))
+}
+
+#[tauri::command]
+fn open_location(target: String) -> Result<(), String> {
+    if !PathBuf::from(&target).exists() {
+        return Err("This item is a link, not a file on disk".into());
+    }
+    Command::new("explorer")
+        .raw_arg(format!("/select,\"{target}\""))
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn inspect_paths(app: AppHandle, paths: Vec<String>) -> Result<Vec<AppInfo>, String> {
+    let dir = images_dir(&app)?;
+    Ok(paths.iter().map(|p| import::inspect(p, &dir)).collect())
+}
+
+#[tauri::command]
+async fn import_steam(app: AppHandle) -> Result<Vec<AppInfo>, String> {
+    Ok(import::import_steam(&images_dir(&app)?))
+}
+
+#[tauri::command]
+async fn import_epic(app: AppHandle) -> Result<Vec<AppInfo>, String> {
+    Ok(import::import_epic(&images_dir(&app)?))
+}
+
+/// Copies an image the user picked into the launcher's image folder.
+#[tauri::command]
+fn import_image(app: AppHandle, path: String) -> Result<String, String> {
+    let dir = images_dir(&app)?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    import::cache_image(&PathBuf::from(&path), &dir, &format!("custom-{stamp}")).ok_or("Could not read that image".into())
+}
+
+#[tauri::command]
+fn get_hotkey(state: tauri::State<HotkeyState>) -> HotkeyStatus {
+    state.0.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn set_hotkey(app: AppHandle, state: tauri::State<HotkeyState>, hotkey: String) -> Result<HotkeyStatus, String> {
+    let mut current = state.0.lock().unwrap();
+    match register_hotkey(&app, &hotkey) {
+        Ok(()) => {
+            *current = HotkeyStatus { hotkey, ok: true };
+            Ok(current.clone())
+        }
+        Err(e) => {
+            let _ = register_hotkey(&app, &current.hotkey); // put the old one back
+            Err(e)
+        }
+    }
+}
+
+fn sync_autostart_check(app: &AppHandle) {
+    if let Some(t) = app.try_state::<TrayItems>() {
+        let _ = t.autostart.set_checked(app.autolaunch().is_enabled().unwrap_or(false));
+    }
+}
+
+#[tauri::command]
+fn get_autostart(app: AppHandle) -> bool {
+    app.autolaunch().is_enabled().unwrap_or(false)
+}
+
+#[tauri::command]
+fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let al = app.autolaunch();
+    let r = if enabled { al.enable() } else { al.disable() };
+    sync_autostart_check(&app);
+    r.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn hide_launcher(app: AppHandle) {
+    hide_window(&app);
+}
+
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+// ---------------------------------------------------------------- tray
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Open launcher", true, None::<&str>)?;
+    let autostart = CheckMenuItem::with_id(
+        app,
+        "autostart",
+        "Start with Windows",
+        true,
+        app.autolaunch().is_enabled().unwrap_or(false),
+        None::<&str>,
+    )?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(
+        app,
+        &[&open, &PredefinedMenuItem::separator(app)?, &autostart, &PredefinedMenuItem::separator(app)?, &quit],
+    )?;
+    app.manage(TrayItems { autostart });
+
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip("HyperLauncher")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => show_launcher(app),
+            "autostart" => {
+                let al = app.autolaunch();
+                let _ = if al.is_enabled().unwrap_or(false) { al.disable() } else { al.enable() };
+                sync_autostart_check(app);
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                toggle_launcher(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------- main
+
+fn main() {
+    tauri::Builder::default()
+        // Must be first: a second copy (e.g. the pinned taskbar icon) just shows this one.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| show_launcher(app)))
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        toggle_launcher(app);
+                    }
+                })
+                .build(),
+        )
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
+        .plugin(tauri_plugin_dialog::init())
+        .manage(HotkeyState(Mutex::new(HotkeyStatus { hotkey: DEFAULT_HOTKEY.into(), ok: false })))
+        .setup(|app| {
+            let handle = app.handle().clone();
+
+            let hotkey = read_config(&handle)
+                .and_then(|c| c.get("hotkey").and_then(|h| h.as_str()).map(String::from))
+                .unwrap_or_else(|| DEFAULT_HOTKEY.into());
+            let ok = register_hotkey(&handle, &hotkey).is_ok();
+            *handle.state::<HotkeyState>().0.lock().unwrap() = HotkeyStatus { hotkey, ok };
+
+            build_tray(&handle)?;
+
+            // Started by Windows at sign-in: stay in the tray until called.
+            if !std::env::args().any(|a| a == "--hidden") {
+                show_launcher(&handle);
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Alt+F4 hides instead of quitting; Quit lives in the tray menu.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            load_config,
+            save_config,
+            launch,
+            open_location,
+            inspect_paths,
+            import_steam,
+            import_epic,
+            import_image,
+            get_hotkey,
+            set_hotkey,
+            get_autostart,
+            set_autostart,
+            hide_launcher,
+            quit_app,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running the launcher");
+}

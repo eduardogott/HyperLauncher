@@ -1,21 +1,25 @@
 # HyperLauncher
 
 A fullscreen app and game launcher for Windows, with tabs, a tile grid and a carousel view.
-Built with [Tauri 2](https://tauri.app): the UI is plain HTML/CSS/JS in `src/`; a small Rust core in `src-tauri/` handles the tray icon, global shortcut, launching and importing.
+Built with [Tauri 2](https://tauri.app): the UI is plain HTML/CSS/JS in `src/`; a small Rust core in `src-tauri/` handles the tray icon, global shortcut, controllers, launching, importing and watching what is running.
 
 ## Using it
 
 | To | Do |
 | --- | --- |
 | Open / close | `Ctrl+Alt+Space` (change it in Settings), the tray icon, or the pinned taskbar icon. `Esc` or clicking another window closes it. |
-| Launch | Click, or `Enter`. Type anything to search across all tabs; typos, initials (`cs2`) and each app's other names work. |
+| Launch | Click, or `Enter`. Type anything to search across all tabs; typos, initials (`cs2`) and each app's other names work. If it is already open, its window comes to the front (a green dot marks running items). |
+| Quick commands | In search: a sum (`12*3`, `2^10`) shows the result, Enter copies it; `lock`, `sleep`, `shut down`, `restart`, `sign out` (or in Portuguese); the last result searches the web. |
 | Move around | Arrow keys; mouse wheel in the carousel. `Ctrl+Tab` switches tab, `Ctrl+M` switches view. |
-| Controller | Xbox/XInput: D-pad or stick to move, A open, B back, X options, Y switch view, LB/RB tabs, Menu settings. **View + Menu** opens it from anywhere. |
+| Controller | Xbox, PlayStation, Switch Pro or generic: D-pad or stick to move, A open, B back, X options, Y search with the on-screen keyboard, View switch view, LB/RB tabs, Menu settings. **View + Menu** opens it from anywhere (Xbox/XInput controllers only). |
 | Size | Automatic for the screen, or set it in Settings. `Ctrl +` / `Ctrl −` / `Ctrl 0` (automatic). |
-| Add apps | Drag `.exe`, `.lnk` or `.url` files onto the window, click **+ Add app**, or import from Steam / Epic (Settings, ⚙). |
-| Arrange | Drag tiles to reorder; drop one onto the middle of another to make a **folder**. Right-click a tile to resize it, choose its tabs, put it in a folder, run as admin, open its folder, edit or remove it. |
+| Add apps | Drag `.exe`, `.lnk` or `.url` files onto the window, click **+ Add app**, or import from Steam, Epic, GOG, EA, Ubisoft Connect, Battle.net, itch.io, Xbox / Microsoft Store or the Start menu (Settings, ⚙). New games are offered every few hours. |
+| Arrange | Drag tiles to reorder; drop one onto the middle of another to make a **folder**. Right-click a tile to resize it, make it a favorite (pinned to the top), choose its tabs, put it in a folder, run as admin, open its folder, edit or remove it. The button next to search sorts a tab by name, last played or play time. |
 | Cover art | Put your free [SteamGridDB](https://www.steamgriddb.com/profile/preferences/api) API key in Settings, then **Find missing covers**, or right-click a tile → **Get art from SteamGridDB**. |
-| Recent | The **Recent** tab lists the 16 things opened last; hide it in Settings. |
+| Recent | The **Recent** tab lists the 16 things opened last, by date or play time; hide it in Settings. |
+| Missing items | Uninstalled games and moved programs are greyed out; the **… not found** button at the top lists them for removal. |
+| Look | Settings: accent colour, background picture, animations, size, which monitor it opens on. |
+| Backup | Settings → **Save a backup…** / **Restore a backup…**: one file with apps, tabs, settings and images. |
 | Language | English or Portuguese (Brazil); follows the Windows regional format unless set in Settings. |
 | Updates | Checked automatically; an **Update to …** button appears at the top. |
 | Tabs | Settings: rename, reorder, add, delete; each tab remembers tiles or carousel. |
@@ -33,7 +37,7 @@ npm install
 npm run dev      # runs the app; reloads on UI changes
 npm run build    # installer in src-tauri\target\release\bundle\nsis
 npm run ui       # UI only, in a browser at http://localhost:5174, with sample data
-npm test         # JavaScript tests (search, translations)
+npm test         # JavaScript tests (search, calculator, commands, sorting, translations)
 cd src-tauri; cargo test; cargo clippy --all-targets -- -D warnings
 ```
 
@@ -64,17 +68,29 @@ If `cargo` isn't found in an older terminal, `.\tools\dev.ps1` (or `.\tools\dev.
 
 | Path | What |
 | --- | --- |
-| `src/app.js` | All UI behaviour: views, keyboard and controller, folders, drag and drop, dialogs |
+| `src/ui/core.js` | Shared state (`window.HL`), config loading and saving; loaded first |
+| `src/ui/view.js` | Tabs, tiles, carousel, search results, hints, look |
+| `src/ui/actions.js` | Launching, quick commands, hiding |
+| `src/ui/folders.js` | Folders, drag and drop |
+| `src/ui/nav.js` | Keyboard, mouse wheel and controller navigation |
+| `src/ui/menu.js` | Right-click and sort menus |
+| `src/ui/dialogs.js` | Dialogs: add, edit, confirm, cover art |
+| `src/ui/importer.js` | Importing, new games, missing items, running and play time |
+| `src/ui/settings.js` | Settings, updates, backup |
+| `src/ui/osk.js` | On-screen keyboard |
+| `src/ui/main.js` | Startup; loaded last |
+| `src/search.js`, `calc.js`, `quick.js`, `sort.js` | Search, calculator, quick commands, sorting (no UI; tested in `tests/`) |
 | `src/i18n.js` | English and Portuguese texts |
-| `src/search.js` | Search with typos, initials and other names |
 | `src/bridge.js` | Calls into Rust; sample data when opened in a plain browser |
-| `src-tauri/src/main.rs` | Window, tray, hotkey, single instance, zoom, updater, commands |
+| `src-tauri/src/main.rs` | Window, tray, hotkey, single instance, monitors, zoom, updater, commands |
 | `src-tauri/src/import.rs` | Steam/Epic import, dropped files, image cache |
-| `src-tauri/src/gamepad.rs` | Xbox controller reading and the View + Menu shortcut |
+| `src-tauri/src/stores.rs` | GOG, EA, Ubisoft, Battle.net, itch.io, Xbox and Start menu import; missing items |
+| `src-tauri/src/procs.rs` | Which items are running, play time, bringing a window to the front |
+| `src-tauri/src/backup.rs` | Backup files |
+| `src-tauri/src/gamepad.rs` | Controllers (XInput and others) and the View + Menu shortcut |
 | `src-tauri/src/sgdb.rs` | SteamGridDB cover art |
-| `src-tauri/src/win.rs` | `ShellExecute` launching, icon extraction, Windows language |
+| `src-tauri/src/win.rs` | `ShellExecute` launching, icon extraction, shortcuts, Windows language |
 | `tests/` | JavaScript tests (Rust tests sit next to the code) |
-| `mockup/` | The original clickable mockup |
 
 ## License
 

@@ -12,7 +12,14 @@ use windows::Win32::Graphics::Gdi::{
     BI_RGB, DIB_RGB_COLORS, HBITMAP, HGDIOBJ,
 };
 use windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES;
-use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+use windows::core::{Interface, GUID};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, STGM_READ,
+};
+use windows::Win32::UI::Shell::Common::ITEMIDLIST;
+use windows::Win32::UI::Shell::{
+    IShellLinkW, SHGetKnownFolderPath, SHParseDisplayName, ShellLink, KF_FLAG_DEFAULT, SHGFI_PIDL,
+};
 use windows::Win32::UI::Controls::{IImageList, ILD_TRANSPARENT};
 use windows::Win32::UI::Shell::{
     SHGetFileInfoW, SHGetImageList, ShellExecuteW, SHFILEINFOW, SHGFI_SYSICONINDEX,
@@ -20,8 +27,6 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO, SW_SHOWNORMAL};
 
-/// Opens a file, shortcut, folder or URL the same way double-clicking it would.
-/// `admin` uses the "runas" verb, which shows the UAC prompt.
 /// The user's Windows regional format, like "pt-BR". Used for "Same as Windows": many people
 /// keep Windows itself in English but set their country and language here.
 pub fn user_locale() -> Option<String> {
@@ -30,6 +35,8 @@ pub fn user_locale() -> Option<String> {
     (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
 }
 
+/// Opens a file, shortcut, folder or URL the same way double-clicking it would.
+/// `admin` uses the "runas" verb, which shows the UAC prompt.
 pub fn shell_open(target: &str, args: Option<&str>, dir: Option<&str>, admin: bool) -> Result<(), String> {
     let verb = HSTRING::from(if admin { "runas" } else { "open" });
     let file = HSTRING::from(target);
@@ -72,19 +79,67 @@ pub fn shell_open(target: &str, args: Option<&str>, dir: Option<&str>, admin: bo
     }
 }
 
+/// The program a .lnk shortcut points to.
+pub fn lnk_target(path: &str) -> Option<String> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        let file: IPersistFile = link.cast().ok()?;
+        file.Load(PCWSTR(HSTRING::from(path).as_ptr()), STGM_READ).ok()?;
+        let mut buf = [0u16; 1024];
+        link.GetPath(&mut buf, std::ptr::null_mut(), 0).ok()?;
+        let n = buf.iter().position(|c| *c == 0).unwrap_or(buf.len());
+        (n > 0).then(|| String::from_utf16_lossy(&buf[..n]))
+    }
+}
+
+/// The folder behind a known-folder id such as {6D809377-6AF0-444B-8957-A3773F02200E}
+/// (Program Files), as used in Start menu app ids.
+pub fn known_folder(id: &str) -> Option<String> {
+    let hex: String = id.trim_matches(|c| c == '{' || c == '}').chars().filter(|c| *c != '-').collect();
+    if hex.len() != 32 {
+        return None;
+    }
+    let guid = GUID::from_u128(u128::from_str_radix(&hex, 16).ok()?);
+    unsafe {
+        let p = SHGetKnownFolderPath(&guid, KF_FLAG_DEFAULT, None).ok()?;
+        let s = p.to_string().ok();
+        CoTaskMemFree(Some(p.0 as *const c_void));
+        s
+    }
+}
+
 /// Extracts the icon Windows shows for `path` (exe, lnk, ico, folder…) and saves it as a PNG.
 pub fn save_icon_png(path: &str, out: &Path) -> Result<(), String> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let wide = HSTRING::from(path);
         let mut info = SHFILEINFOW::default();
-        let ok = SHGetFileInfoW(
-            PCWSTR(wide.as_ptr()),
-            FILE_FLAGS_AND_ATTRIBUTES(0),
-            Some(&mut info),
-            size_of::<SHFILEINFOW>() as u32,
-            SHGFI_SYSICONINDEX,
-        );
+        let ok = if path.starts_with("shell:") {
+            // Start menu and Store apps: "shell:AppsFolder\\<app id>" is not a file, so ask
+            // the shell for its item and the icon of that.
+            let mut pidl: *mut ITEMIDLIST = std::ptr::null_mut();
+            if SHParseDisplayName(PCWSTR(wide.as_ptr()), None, &mut pidl, 0, None).is_err() || pidl.is_null() {
+                return Err("no icon".into());
+            }
+            let r = SHGetFileInfoW(
+                PCWSTR(pidl as *const u16),
+                FILE_FLAGS_AND_ATTRIBUTES(0),
+                Some(&mut info),
+                size_of::<SHFILEINFOW>() as u32,
+                SHGFI_SYSICONINDEX | SHGFI_PIDL,
+            );
+            CoTaskMemFree(Some(pidl as *const c_void));
+            r
+        } else {
+            SHGetFileInfoW(
+                PCWSTR(wide.as_ptr()),
+                FILE_FLAGS_AND_ATTRIBUTES(0),
+                Some(&mut info),
+                size_of::<SHFILEINFOW>() as u32,
+                SHGFI_SYSICONINDEX,
+            )
+        };
         if ok == 0 {
             return Err("no icon".into());
         }

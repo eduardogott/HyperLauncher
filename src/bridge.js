@@ -13,8 +13,16 @@ window.Bridge = (() => {
         invoke('launch', { target: app.target, args: app.args || null, workDir: app.workDir || null, admin }),
       openLocation: (app) => invoke('open_location', { target: app.target }),
       inspectPaths: (paths) => invoke('inspect_paths', { paths }),
-      importSteam: () => invoke('import_steam'),
-      importEpic: () => invoke('import_epic'),
+      importStore: (store) => invoke('import_store', { store }),
+      checkMissing: (items) => invoke('check_missing', { items }),
+      setWatch: (items) => invoke('set_watch', { items }),
+      focusApp: (id) => invoke('focus_app', { id }),
+      systemAction: (action) => invoke('system_action', { action }),
+      listMonitors: () => invoke('list_monitors'),
+      setMonitorChoice: (choice) => invoke('set_monitor_choice', { choice }),
+      exportBackup: (path) => invoke('export_backup', { path }),
+      importBackup: (path) => invoke('import_backup', { path }),
+      saveFile: (filters, defaultPath) => invoke('plugin:dialog|save', { options: { filters, defaultPath } }),
       importImage: (path) => invoke('import_image', { path }),
       pickFile: (filters) => invoke('plugin:dialog|open', { options: { multiple: false, directory: false, filters } }),
       getHotkey: () => invoke('get_hotkey'),
@@ -37,11 +45,15 @@ window.Bridge = (() => {
       onFocusChanged: (cb) => T.window.getCurrentWindow().onFocusChanged(({ payload }) => cb(payload)),
       onFileDrop: (cb) => T.webview.getCurrentWebview().onDragDropEvent(({ payload }) => cb(payload)),
       onGamepad: (cb) => T.event.listen('gamepad', ({ payload }) => cb(payload)),
+      onGamepadKind: (cb) => T.event.listen('gamepad-kind', ({ payload }) => cb(payload)),
+      onRunning: (cb) => T.event.listen('running', ({ payload }) => cb(payload)),
+      onPlaytime: (cb) => T.event.listen('playtime', ({ payload }) => cb(payload)),
     };
   }
 
   // Browser preview only: read controllers with the web Gamepad API and report the same
-  // button names the Rust side sends ("up", "a", "lb", ...).
+  // button names the Rust side sends ("up", "a", "lb", ...). View and Menu count when let go.
+  let kindCb = () => {};
   function pollGamepads(cb) {
     const NAMES = { 0: 'a', 1: 'b', 2: 'x', 3: 'y', 4: 'lb', 5: 'rb', 8: 'back', 9: 'start', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
     const prev = {};
@@ -57,7 +69,10 @@ window.Bridge = (() => {
         if (y > 0.5) now.add('down');
         if (y < -0.5) now.add('up');
         const before = prev[pad.index] || new Set();
-        for (const n of now) if (!before.has(n)) { cb(n); held[n] = performance.now() + 420; }
+        const kind = /054c|playstation|dualsense|dualshock/i.test(pad.id) ? 'playstation' : 'xbox';
+        if (now.size && kind !== prev.kind) { prev.kind = kind; kindCb(kind); }
+        for (const n of now) if (!before.has(n) && n !== 'start' && n !== 'back') { cb(n); held[n] = performance.now() + 420; }
+        for (const n of ['start', 'back']) if (before.has(n) && !now.has(n)) cb(n);
         for (const n of ['up', 'down', 'left', 'right']) {
           if (now.has(n) && before.has(n) && performance.now() > held[n]) { cb(n); held[n] = performance.now() + 110; }
         }
@@ -95,6 +110,9 @@ window.Bridge = (() => {
     sample.apps.find((x) => x.name === n).lastLaunched = Date.now() - min * 60000;
   });
   sample.apps.push({ id: 'f1', kind: 'folder', name: 'Internet', size: 's', tabs: ['tools'] });
+  Object.assign(sample.apps.find((x) => x.name === 'Elden Ring'), { playtime: 86 * 3600, fav: true });
+  sample.apps.find((x) => x.name === 'Hades II').playtime = 12.5 * 3600;
+  sample.apps.find((x) => x.name === 'Stardew Valley').target = 'C:\\Games\\Gone\\Stardew Valley.exe';
   for (const n of ['Discord', 'Firefox']) sample.apps.find((x) => x.name === n).folder = 'f1';
 
   let shownCb = () => {};
@@ -108,8 +126,16 @@ window.Bridge = (() => {
     launch: async () => {},
     openLocation: async () => {},
     inspectPaths: async (paths) => paths.map((p) => ({ key: 'path:' + p, name: p.replace(/\.[^.]+$/, ''), target: p, kind: 'app' })),
-    importSteam: async () => fakeGames,
-    importEpic: async () => [],
+    importStore: async (store) => (store === 'steam' ? fakeGames : store === 'gog' ? [{ key: 'gog:1', name: 'The Witcher 3', target: 'C:\\GOG\\witcher3.exe', kind: 'game', source: 'GOG' }] : []),
+    checkMissing: async (items) => items.filter((i) => /Gone/.test(i.target)).map((i) => i.id),
+    setWatch: async () => {},
+    focusApp: async () => false,
+    systemAction: async () => {},
+    listMonitors: async () => [{ name: 'DISPLAY1', width: screen.width, height: screen.height, primary: true }],
+    setMonitorChoice: async () => {},
+    exportBackup: async () => {},
+    importBackup: async () => { throw 'backup_invalid'; },
+    saveFile: async () => null,
     importImage: async (p) => p,
     pickFile: async () => null,
     getHotkey: async () => ({ hotkey: 'Ctrl+Alt+Space', ok: true }),
@@ -132,6 +158,9 @@ window.Bridge = (() => {
     onFocusChanged: () => {},
     onFileDrop: () => {},
     onGamepad: (cb) => pollGamepads(cb),
+    onGamepadKind: (cb) => { kindCb = cb; },
+    onRunning: (cb) => setTimeout(() => cb(['a8']), 1500), // Hades II "is running"
+    onPlaytime: () => {},
     _show: () => shownCb(),
   };
 })();

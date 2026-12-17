@@ -20,6 +20,7 @@
   </div>
 
   <div class="launcher" id="launcher">
+    <div class="wall" id="wall"></div>
     <div class="carousel-bg"><div class="bg-layer"></div><div class="bg-layer"></div></div>
 
     <header class="topbar">
@@ -33,7 +34,12 @@
           <svg viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
           <input id="search" data-i18n-ph="searchPh" autocomplete="off" spellcheck="false">
         </label>
-        <button class="update-btn" id="updateBtn" hidden></button>
+        <button class="notice-btn warn" id="missingBtn" hidden></button>
+        <button class="notice-btn" id="newBtn" hidden></button>
+        <button class="notice-btn update-btn" id="updateBtn" hidden></button>
+        <button class="icon-btn sort-btn" id="sortBtn" data-i18n-title="sortBy">
+          <svg viewBox="0 0 20 20"><path d="M3 5h14M3 10h9M3 15h5" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>
+        </button>
         <div class="mode-toggle" id="modeToggle" data-i18n-title="switchView">
           <span class="mode-thumb"></span>
           <button data-mode="tiles" data-i18n-aria="tilesLbl">
@@ -54,8 +60,8 @@
         <div class="welcome" id="welcome">
           <span data-i18n-html="welcome"></span>
           <span class="welcome-actions">
-            <button class="pill" data-import="steam" data-i18n="importSteam"></button>
-            <button class="pill" data-import="epic" data-i18n="importEpic"></button>
+            <button class="pill" data-import="games" data-i18n="importGames"></button>
+            <button class="pill" data-import="start" data-i18n="importStart"></button>
           </span>
         </div>
         <div class="grid-head" id="gridHead"></div>
@@ -101,7 +107,21 @@
 
   <script src="i18n.js"></script>
   <script src="search.js"></script>
+  <script src="calc.js"></script>
+  <script src="quick.js"></script>
+  <script src="sort.js"></script>
   <script src="bridge.js"></script>
-  <script src="app.js"></script>
+  <!-- The interface: core.js first, main.js last; the rest in any order. -->
+  <script src="ui/core.js"></script>
+  <script src="ui/view.js"></script>
+  <script src="ui/actions.js"></script>
+  <script src="ui/folders.js"></script>
+  <script src="ui/nav.js"></script>
+  <script src="ui/menu.js"></script>
+  <script src="ui/dialogs.js"></script>
+  <script src="ui/importer.js"></script>
+  <script src="ui/settings.js"></script>
+  <script src="ui/osk.js"></script>
+  <script src="ui/main.js"></script>
 </body>
 </html>

@@ -1,4 +1,5 @@
 //! Finding apps: Steam and Epic libraries, and files dropped onto the window.
+//! The other stores and the Start menu are in stores.rs.
 
 use std::collections::hash_map::DefaultHasher;
 use std::fs;
@@ -23,6 +24,10 @@ pub struct AppInfo {
     pub cover: Option<String>,  // portrait art (600x900)
     pub hero: Option<String>,   // wide background art
     pub header: Option<String>, // wide banner (460x215)
+    /// Install folder, used to tell when the game is running and whether it is still installed.
+    pub dir: Option<String>,
+    pub args: Option<String>,
+    pub work_dir: Option<String>,
 }
 
 fn short_hash(s: &str) -> String {
@@ -59,7 +64,7 @@ pub fn cache_icon(target: &str, images: &Path) -> Option<String> {
 
 // ---------------------------------------------------------------- Steam
 
-fn steam_root() -> Option<PathBuf> {
+pub fn steam_root() -> Option<PathBuf> {
     let from_registry = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
         .open_subkey("Software\\Valve\\Steam")
         .and_then(|k| k.get_value::<String, _>("SteamPath"))
@@ -118,14 +123,30 @@ const STEAM_SKIP: [&str; 6] = [
     "SDK",
 ];
 
-/// (appid, name) from an appmanifest_*.acf file, or None for tools and runtimes.
-pub fn parse_appmanifest(text: &str) -> Option<(String, String)> {
+/// (appid, name, install folder name) from an appmanifest_*.acf file, or None for tools and runtimes.
+pub fn parse_appmanifest(text: &str) -> Option<(String, String, String)> {
     let appid = vdf_values(text, "appid").next()?;
     let name = vdf_values(text, "name").next()?;
     if appid == "228980" || STEAM_SKIP.iter().any(|s| name.contains(s)) {
         return None;
     }
-    Some((appid, name))
+    let installdir = vdf_values(text, "installdir").next().unwrap_or_default();
+    Some((appid, name, installdir))
+}
+
+fn all_steam_libraries() -> Vec<PathBuf> {
+    let Some(root) = steam_root() else { return vec![] };
+    let vdf = fs::read_to_string(root.join("steamapps").join("libraryfolders.vdf")).unwrap_or_default();
+    steam_libraries(&root, &vdf)
+}
+
+/// Where an installed Steam game lives, or None if it is not installed.
+pub fn steam_install_dir(appid: &str) -> Option<PathBuf> {
+    all_steam_libraries().into_iter().find_map(|lib| {
+        let text = fs::read_to_string(lib.join("steamapps").join(format!("appmanifest_{appid}.acf"))).ok()?;
+        let (_, _, dir) = parse_appmanifest(&text)?;
+        Some(lib.join("steamapps").join("common").join(dir))
+    })
 }
 
 /// Steam's own folder plus every library in libraryfolders.vdf, without repeats.
@@ -143,10 +164,9 @@ pub fn steam_libraries(root: &Path, libraryfolders: &str) -> Vec<PathBuf> {
 
 pub fn import_steam(images: &Path) -> Vec<AppInfo> {
     let Some(root) = steam_root() else { return vec![] };
-    let vdf = fs::read_to_string(root.join("steamapps").join("libraryfolders.vdf")).unwrap_or_default();
 
     let mut out: Vec<AppInfo> = vec![];
-    for lib in steam_libraries(&root, &vdf) {
+    for lib in all_steam_libraries() {
         let Ok(entries) = fs::read_dir(lib.join("steamapps")) else { continue };
         for entry in entries.flatten() {
             let fname = entry.file_name().to_string_lossy().into_owned();
@@ -154,7 +174,7 @@ pub fn import_steam(images: &Path) -> Vec<AppInfo> {
                 continue;
             }
             let Ok(text) = fs::read_to_string(entry.path()) else { continue };
-            let Some((appid, name)) = parse_appmanifest(&text) else { continue };
+            let Some((appid, name, installdir)) = parse_appmanifest(&text) else { continue };
             if out.iter().any(|a| a.key == format!("steam:{appid}")) {
                 continue;
             }
@@ -164,6 +184,8 @@ pub fn import_steam(images: &Path) -> Vec<AppInfo> {
                 target: format!("steam://rungameid/{appid}"),
                 kind: "game".into(),
                 source: Some("Steam".into()),
+                dir: (!installdir.is_empty())
+                    .then(|| lib.join("steamapps").join("common").join(&installdir).to_string_lossy().into_owned()),
                 ..Default::default()
             };
             steam_art(&root, &appid, images, &mut info);
@@ -176,17 +198,31 @@ pub fn import_steam(images: &Path) -> Vec<AppInfo> {
 
 // ---------------------------------------------------------------- Epic
 
-pub fn import_epic(images: &Path) -> Vec<AppInfo> {
+fn epic_manifests() -> Vec<String> {
     let program_data = std::env::var("PROGRAMDATA").unwrap_or_else(|_| "C:\\ProgramData".into());
     let dir = PathBuf::from(program_data).join("Epic").join("EpicGamesLauncher").join("Data").join("Manifests");
     let Ok(entries) = fs::read_dir(dir) else { return vec![] };
+    entries
+        .flatten()
+        .filter(|e| e.path().extension().and_then(|e| e.to_str()) == Some("item"))
+        .filter_map(|e| fs::read_to_string(e.path()).ok())
+        .collect()
+}
 
-    let mut out: Vec<AppInfo> = vec![];
-    for entry in entries.flatten() {
-        if entry.path().extension().and_then(|e| e.to_str()) != Some("item") {
-            continue;
+/// Where an installed Epic game lives, or None if it is not installed.
+pub fn epic_install_dir(app_name: &str) -> Option<PathBuf> {
+    epic_manifests().iter().find_map(|text| {
+        let (info, _) = parse_epic_manifest(text)?;
+        if info.key != format!("epic:{app_name}") {
+            return None;
         }
-        let Ok(text) = fs::read_to_string(entry.path()) else { continue };
+        info.dir.map(PathBuf::from)
+    })
+}
+
+pub fn import_epic(images: &Path) -> Vec<AppInfo> {
+    let mut out: Vec<AppInfo> = vec![];
+    for text in epic_manifests() {
         let Some((mut info, exe)) = parse_epic_manifest(&text) else { continue };
         if exe.is_file() {
             info.icon = cache_icon(&exe.to_string_lossy(), images);
@@ -222,6 +258,7 @@ pub fn parse_epic_manifest(text: &str) -> Option<(AppInfo, PathBuf)> {
         target: format!("com.epicgames.launcher://apps/{ns}%3A{id}%3A{app}?action=launch&silent=true"),
         kind: "game".into(),
         source: Some("Epic".into()),
+        dir: Some(s("InstallLocation")).filter(|d| !d.is_empty()),
         ..Default::default()
     };
     Some((info, exe))
@@ -301,6 +338,7 @@ mod tests {
 	"Universe"		"1"
 	"name"		"ELDEN RING"
 	"StateFlags"		"4"
+	"installdir"		"ELDEN RING"
 	"UserConfig"
 	{
 		"name"		"not this one"
@@ -309,7 +347,7 @@ mod tests {
 
     #[test]
     fn reads_steam_manifest() {
-        assert_eq!(parse_appmanifest(MANIFEST), Some(("1245620".into(), "ELDEN RING".into())));
+        assert_eq!(parse_appmanifest(MANIFEST), Some(("1245620".into(), "ELDEN RING".into(), "ELDEN RING".into())));
     }
 
     #[test]
@@ -357,6 +395,7 @@ mod tests {
         assert_eq!(info.key, "epic:Dill");
         assert_eq!(info.target, "com.epicgames.launcher://apps/ns1%3Aid1%3ADill?action=launch&silent=true");
         assert_eq!(exe, PathBuf::from("C:\\Games\\AlanWake2\\AlanWake2.exe"));
+        assert_eq!(info.dir.as_deref(), Some("C:\\Games\\AlanWake2"));
     }
 
     #[test]

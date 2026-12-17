@@ -1,0 +1,50 @@
+// Starts the launcher once every ui/ module has loaded.
+(async () => {
+  const H = window.HL;
+  const { state, t, B } = H;
+  if (B.native) document.body.classList.add('native');
+
+  const loaded = await B.loadConfig().catch(() => null);
+  I18n.setSystem(await B.systemLocale().catch(() => null));
+  I18n.set(loaded && loaded.language);
+  H.config = H.normalize(loaded);
+  H.tidyFolders();
+  state.tab = H.config.tabs[0].id;
+  state.hotkey = await B.getHotkey().catch(() => state.hotkey);
+  B.setTrayLanguage(I18n.lang).catch(() => {});
+  B.setGamepadOpen(H.config.gamepadOpen).catch(() => {});
+  B.setMonitorChoice(H.config.monitor).catch(() => {});
+  H.applyLook();
+  await H.refreshMonitor();
+  H.renderTabs();
+  H.render();
+  H.drawNotices();
+  B.onShown(H.onShown);
+  B.onFocusChanged((focused) => {
+    // Behave like a menu: clicking another window or Alt+Tab closes it.
+    if (!focused && state.open && !state.busy && performance.now() - state.shownAt > 400) H.hide();
+  });
+  B.onGamepad((btn) => {
+    if (!state.open) return;
+    H.setInput('pad');
+    H.handlePad(btn);
+  });
+  B.onGamepadKind((kind) => {
+    state.padKind = kind;
+    H.renderHints();
+  });
+  if (!loaded) H.save();
+  B.getVersion().then((v) => { state.version = v; H.$('.brand').title = `HyperLauncher ${v}`; }).catch(() => {});
+  if (!state.hotkey.ok) H.toast(t('hkStartupTaken', { key: H.prettyKey(state.hotkey.hotkey) }));
+
+  H.syncWatch();
+  setTimeout(() => H.checkMissingSoon(true), 4000);
+  if (B.native) {
+    const update = () => H.config.autoUpdate && H.checkUpdate().catch(() => {});
+    setTimeout(update, 8000);
+    setInterval(update, 6 * 3600 * 1000);
+    setTimeout(H.scanNewGames, 20000);
+    setInterval(H.scanNewGames, 6 * 3600 * 1000);
+  }
+  document.fonts && document.fonts.ready.then(H.updateTabState);
+})();

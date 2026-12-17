@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.resolve(__dirname, '..', process.argv[2] || 'src');
-const port = Number(process.env.PORT) || (path.basename(root) === 'mockup' ? 5173 : 5174);
+const port = Number(process.env.PORT) || 5174;
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg' };
 
 http.createServer((req, res) => {

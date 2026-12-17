@@ -17,7 +17,7 @@ jobs:
 
       - name: JavaScript syntax
         shell: bash
-        run: for f in src/*.js tools/*.js; do node --check "$f"; done
+        run: for f in src/*.js src/ui/*.js tools/*.js; do node --check "$f"; done
 
       - name: JavaScript tests
         run: npm test

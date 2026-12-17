@@ -3,6 +3,22 @@
 The version number lives in `package.json` (the app reads it from there) and in `src-tauri/Cargo.toml`, and shows in the tooltip on the "HyperLauncher" name at the top of the screen.
 Scheme: `0.MINOR.PATCH` until version 1.0. See how to bump the version in the [README](README.md#versions).
 
+## 0.3.0 — 17/12/2026
+- **On-screen keyboard for the controller**: press Y (or pick any text box) to type with the controller. A types, X erases, Y adds a space, LB is Shift, RB switches to symbols and accents, Menu is Done and B closes. It works with the mouse too.
+- **PlayStation and other controllers**: DualShock, DualSense, Switch Pro and generic gamepads now work, and the hints at the bottom show the right buttons (✕ ○ □ △ for PlayStation). Only Xbox/XInput controllers can open the launcher with **View + Menu** while it is hidden; the others work once it is open.
+- **Controller buttons changed**: Y now opens search with the on-screen keyboard, and **View** switches view (it used to be Y).
+- **Already running? Switch to it**: a green dot marks apps and games that are open, and opening one brings its window to the front instead of starting a second copy. The carousel shows "Running" and the button reads **Switch to**.
+- **Play time**: HyperLauncher counts how long each game or app stays open and shows it in the carousel ("86 h played") and in the edit dialog, where it can be reset.
+- **Sorting and favorites**: each tab can be sorted by your own order, name, last played or play time (button next to search, or Settings → Tabs); Recent can be sorted by play time. Right-click → **Add to favorites** pins an item to the top of its tabs with a star. Dragging a tile in a sorted tab switches it back to your own order.
+- **Items that no longer exist**: games that were uninstalled and programs that were moved or deleted are shown greyed out with a "!" mark, and a **… not found** button at the top lists them so you can remove them in one go (or keep them).
+- **New games found**: every few hours (and in Settings → Import) HyperLauncher looks for games installed since the last time and shows a **New games** button. Games you decline with **Not these** are not offered again (Settings can bring them back).
+- **More stores**: besides Steam and Epic, import from **GOG Galaxy, EA app, Ubisoft Connect, Battle.net, itch.io and Xbox / Microsoft Store**, all at once with **Import games**, or from each store on its own. **Import from Start menu** lists every app in the Windows Start menu, Store apps included.
+- **Quick commands in search**: type a sum (`12*3`, `80*15%`, `2^10`) to see the result and copy it with Enter; type lock, sleep, shut down, restart or sign out (in English or Portuguese) to do it, with a confirmation for the last three; and the last result is always **Search the web for "…"** (Google, Bing or DuckDuckGo, chosen in Settings).
+- **Appearance**: choose an **accent colour** (8 presets or any colour), put your own **background picture** behind the glass with a darkness slider, and turn **animations** off. Animations are also reduced when Windows asks for less motion.
+- **Choose the monitor**: open on the monitor where the mouse is (as before), on the main monitor, or always on a specific one (Settings → Opening the launcher).
+- **Backup**: Settings → **Save a backup…** writes one file with your apps, tabs, settings and images; **Restore a backup…** brings it back on this or another PC (your current settings are kept as `config.before-import.json`).
+- **Fixed**: with a controller, the whole screen could turn grey with dark text.
+
 ## 0.2.0 — 13/12/2026
 - **Size that fits big screens**: everything scales up automatically with the monitor's height (135% on a 1440p screen), and the tile grid has more columns on wide and ultrawide screens. Both can be set by hand in Settings; Ctrl + and Ctrl − change the size, Ctrl 0 goes back to automatic.
 - **Xbox controller support** (and other XInput controllers): D-pad or left stick to move, A to open, B to go back or close, X for the options menu, Y to switch view, LB/RB to change tabs, Menu for Settings. Menus and dialogs work with it too, and the hints at the bottom switch to controller buttons. **View + Menu** opens the launcher from anywhere, even while it is hidden (can be turned off in Settings).

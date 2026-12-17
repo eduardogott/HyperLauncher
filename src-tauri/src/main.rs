@@ -1,9 +1,12 @@
 // Hide the console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod backup;
 mod gamepad;
 mod import;
+mod procs;
 mod sgdb;
+mod stores;
 mod win;
 
 use std::fs;
@@ -17,13 +20,14 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, Position, Size, WebviewWindow, WindowEvent, Wry};
+use tauri::{AppHandle, Emitter, Manager, Monitor, Position, Size, WebviewWindow, WindowEvent, Wry};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_updater::UpdaterExt;
 
 use gamepad::GamepadSettings;
 use import::AppInfo;
+use procs::{WatchItem, Watcher};
 
 const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Space";
 
@@ -40,6 +44,17 @@ struct TrayItems {
     quit: MenuItem<Wry>,
 }
 
+/// Where the launcher opens: "mouse", "primary", or a monitor's name.
+struct MonitorChoice(Mutex<String>);
+
+#[derive(Serialize)]
+struct MonitorInfo {
+    name: String,
+    width: u32,
+    height: u32,
+    primary: bool,
+}
+
 #[derive(Serialize)]
 struct UpdateInfo {
     version: String,
@@ -52,18 +67,30 @@ fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window("main")
 }
 
-/// Covers the whole monitor the mouse is on.
-fn fit_to_cursor_monitor(app: &AppHandle, w: &WebviewWindow) {
-    let Ok(cursor) = app.cursor_position() else { return };
+fn cursor_monitor(app: &AppHandle, monitors: &[Monitor]) -> Option<Monitor> {
+    let cursor = app.cursor_position().ok()?;
+    monitors
+        .iter()
+        .find(|m| {
+            let (p, s) = (m.position(), m.size());
+            cursor.x >= p.x as f64
+                && cursor.x < p.x as f64 + s.width as f64
+                && cursor.y >= p.y as f64
+                && cursor.y < p.y as f64 + s.height as f64
+        })
+        .cloned()
+}
+
+/// Covers the whole monitor picked in Settings (by default the one the mouse is on).
+fn fit_to_monitor(app: &AppHandle, w: &WebviewWindow) {
     let Ok(monitors) = w.available_monitors() else { return };
-    let hit = monitors.iter().find(|m| {
-        let (p, s) = (m.position(), m.size());
-        cursor.x >= p.x as f64
-            && cursor.x < p.x as f64 + s.width as f64
-            && cursor.y >= p.y as f64
-            && cursor.y < p.y as f64 + s.height as f64
-    });
-    if let Some(m) = hit.or(monitors.first()) {
+    let choice = app.state::<MonitorChoice>().0.lock().unwrap().clone();
+    let picked = match choice.as_str() {
+        "mouse" => None,
+        "primary" => w.primary_monitor().ok().flatten(),
+        name => monitors.iter().find(|m| m.name().is_some_and(|n| n == name)).cloned(),
+    };
+    if let Some(m) = picked.or_else(|| cursor_monitor(app, &monitors)).or_else(|| monitors.first().cloned()) {
         let _ = w.set_position(Position::Physical(*m.position()));
         let _ = w.set_size(Size::Physical(*m.size()));
     }
@@ -71,7 +98,7 @@ fn fit_to_cursor_monitor(app: &AppHandle, w: &WebviewWindow) {
 
 fn show_launcher(app: &AppHandle) {
     let Some(w) = main_window(app) else { return };
-    fit_to_cursor_monitor(app, &w);
+    fit_to_monitor(app, &w);
     let _ = w.show();
     let _ = w.unminimize();
     let _ = w.set_focus();
@@ -170,14 +197,101 @@ async fn inspect_paths(app: AppHandle, paths: Vec<String>) -> Result<Vec<AppInfo
     Ok(paths.iter().map(|p| import::inspect(p, &dir)).collect())
 }
 
+/// Installed games (or Start menu apps) from one store: steam, epic, gog, ea, ubisoft,
+/// battlenet, itch, xbox or start.
 #[tauri::command]
-async fn import_steam(app: AppHandle) -> Result<Vec<AppInfo>, String> {
-    Ok(import::import_steam(&images_dir(&app)?))
+async fn import_store(app: AppHandle, store: String) -> Result<Vec<AppInfo>, String> {
+    let dir = images_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || stores::import(&store, &dir)).await.map_err(|e| e.to_string())?
+}
+
+/// Ids of items whose program or game is no longer on this PC.
+#[tauri::command]
+async fn check_missing(items: Vec<WatchItem>) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        items.iter().filter(|i| stores::is_missing(i)).map(|i| i.id.clone()).collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// The items to watch for running programs and play time.
+#[tauri::command]
+async fn set_watch(watcher: tauri::State<'_, Watcher>, items: Vec<WatchItem>) -> Result<(), String> {
+    let w = watcher.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || w.set(items)).await.map_err(|e| e.to_string())
+}
+
+/// Brings an item that is already running to the front. False if it has no window to show.
+#[tauri::command]
+fn focus_app(watcher: tauri::State<Watcher>, id: String) -> bool {
+    watcher.focus(&id)
 }
 
 #[tauri::command]
-async fn import_epic(app: AppHandle) -> Result<Vec<AppInfo>, String> {
-    Ok(import::import_epic(&images_dir(&app)?))
+fn system_action(action: String) -> Result<(), String> {
+    let run = |exe: &str, args: &[&str]| {
+        Command::new(exe).args(args).creation_flags(0x0800_0000).spawn().map(|_| ()).map_err(|e| e.to_string())
+    };
+    match action.as_str() {
+        "lock" => unsafe { windows::Win32::System::Shutdown::LockWorkStation() }.map_err(|e| e.to_string()),
+        // .NET turns on the permission Windows wants before it lets a program put the PC to sleep.
+        "sleep" => run(
+            "powershell",
+            &["-NoProfile", "-NonInteractive", "-Command",
+              "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)"],
+        ),
+        "shutdown" => run("shutdown", &["/s", "/t", "0"]),
+        "restart" => run("shutdown", &["/r", "/t", "0"]),
+        "signout" => run("shutdown", &["/l"]),
+        _ => Err(format!("unknown action {action}")),
+    }
+}
+
+#[tauri::command]
+fn list_monitors(app: AppHandle) -> Vec<MonitorInfo> {
+    let Some(w) = main_window(&app) else { return vec![] };
+    let primary = w.primary_monitor().ok().flatten().and_then(|m| m.name().cloned());
+    w.available_monitors()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|m| {
+            let name = m.name().cloned().unwrap_or_default();
+            MonitorInfo {
+                primary: primary.as_ref() == Some(&name),
+                width: m.size().width,
+                height: m.size().height,
+                name,
+            }
+        })
+        .collect()
+}
+
+#[tauri::command]
+fn set_monitor_choice(state: tauri::State<MonitorChoice>, choice: String) {
+    *state.0.lock().unwrap() = choice;
+}
+
+#[tauri::command]
+async fn export_backup(app: AppHandle, path: String) -> Result<(), String> {
+    let config = read_config(&app).ok_or("no settings saved yet")?;
+    let dir = images_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || backup::export(&config, &dir, &PathBuf::from(path)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Restores a backup: the current settings are kept as config.before-import.json.
+#[tauri::command]
+async fn import_backup(app: AppHandle, path: String) -> Result<(), String> {
+    let dir = images_dir(&app)?;
+    let config = tauri::async_runtime::spawn_blocking(move || backup::import(&PathBuf::from(path), &dir))
+        .await
+        .map_err(|e| e.to_string())??;
+    if let Some(current) = config_path(&app).filter(|p| p.exists()) {
+        let _ = fs::copy(&current, current.with_file_name("config.before-import.json"));
+    }
+    save_config(app, config)
 }
 
 /// Copies an image the user picked into the launcher's image folder.
@@ -363,6 +477,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 
 fn main() {
     let gamepad_settings = GamepadSettings { open_combo: Arc::new(AtomicBool::new(true)) };
+    let watcher = Watcher::default();
 
     tauri::Builder::default()
         // Must be first: a second copy (e.g. the pinned taskbar icon) just shows this one.
@@ -381,6 +496,8 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(HotkeyState(Mutex::new(HotkeyStatus { hotkey: DEFAULT_HOTKEY.into(), ok: false })))
         .manage(gamepad_settings.clone())
+        .manage(watcher.clone())
+        .manage(MonitorChoice(Mutex::new("mouse".into())))
         .setup(move |app| {
             let handle = app.handle().clone();
             let config = read_config(&handle);
@@ -395,6 +512,11 @@ fn main() {
             let combo = config.as_ref().and_then(|c| c.get("gamepadOpen")).and_then(|v| v.as_bool()).unwrap_or(true);
             gamepad_settings.open_combo.store(combo, Ordering::Relaxed);
             gamepad::start(handle.clone(), gamepad_settings.clone());
+            watcher.start(handle.clone());
+
+            if let Some(m) = config.as_ref().and_then(|c| c.get("monitor")).and_then(|v| v.as_str()) {
+                *handle.state::<MonitorChoice>().0.lock().unwrap() = m.to_string();
+            }
 
             build_tray(&handle)?;
 
@@ -417,8 +539,15 @@ fn main() {
             launch,
             open_location,
             inspect_paths,
-            import_steam,
-            import_epic,
+            import_store,
+            check_missing,
+            set_watch,
+            focus_app,
+            system_action,
+            list_monitors,
+            set_monitor_choice,
+            export_backup,
+            import_backup,
             import_image,
             sgdb_fetch,
             get_hotkey,

@@ -115,6 +115,10 @@
       H.toast(t('couldNotAdd', { e: I18n.error(e) }));
     }
   }
+  H.addPaths = addPaths;
+
+  // Explorer → right-click → Send to → HyperLauncher.
+  B.onFilesSent((paths) => addPaths(paths));
 
   function showDrop(on) {
     els.dropTab.textContent = H.tabName(H.homeTab());

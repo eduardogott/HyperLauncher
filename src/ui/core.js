@@ -160,6 +160,7 @@ window.HL = (() => {
     c.textScale = TEXT_SCALES.includes(+c.textScale) ? +c.textScale : 1;
     c.sounds = c.sounds ?? true;
     c.soundVolume = c.soundVolume ?? 0.4;
+    if (c.sendTo === undefined) c.sendTo = true;
     c.topbar = { clock: true, status: true, media: true, playing: true, ...(c.topbar || {}) };
     c.trailers = c.trailers ?? true;
     c.autoArt = c.autoArt ?? true;

@@ -3,6 +3,9 @@
 The version number lives in `package.json` (the app reads it from there) and in `src-tauri/Cargo.toml`, and shows in the tooltip on the "HyperLauncher" name at the top of the screen.
 Scheme: `0.MINOR.PATCH` until version 1.0. See how to bump the version in the [README](README.md#versions).
 
+## 0.4.3 — 19/12/2026
+- **Send to → HyperLauncher**: select programs, shortcuts or games in File Explorer, right-click → **Send to** → **HyperLauncher**, and they are added to the first tab, whether HyperLauncher is open or not. On Windows 11, Send to is under "Show more options" (or Shift + right-click). It can be turned off in Settings → Import, and uninstalling removes it.
+
 ## 0.4.2 — 19/12/2026
 - **Open game at the top right**: while a game is running, a green chip next to search shows its name, how long this session has lasted ("1 h 23 min") and the total play time. Click it to switch to the game. It can be hidden in Settings → Top bar and media.
 - **Search for devices**: Settings → Top bar and media → **Search for devices** lists every controller, Bluetooth device and wireless USB receiver it finds, with its battery level or the reason it has none (wired, paired but not connected, gives no level, or a 2.4 GHz receiver whose battery only its maker's app reads). When nothing is found it says so. Before, devices without a level were left out of the top bar without any explanation.

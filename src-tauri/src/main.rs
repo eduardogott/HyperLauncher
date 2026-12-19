@@ -201,6 +201,55 @@ fn launch(target: String, args: Option<String>, work_dir: Option<String>, admin:
     log::check(&format!("launch {target}"), win::shell_open(&target, args.as_deref(), work_dir.as_deref(), admin.unwrap_or(false)))
 }
 
+// ---------------------------------------------------------------- Send to
+
+/// Files sent to HyperLauncher when it was not running yet, picked up by the page once it loads.
+struct SentFiles(Mutex<Vec<String>>);
+
+/// The paths after "--add" (Explorer adds the files it sends after the shortcut's own arguments).
+fn sent_files(argv: &[String]) -> Vec<String> {
+    match argv.iter().position(|a| a == SEND_TO_ARG) {
+        Some(i) => argv[i + 1..].iter().filter(|a| !a.starts_with("--")).cloned().collect(),
+        None => vec![],
+    }
+}
+
+const SEND_TO_ARG: &str = "--add";
+
+/// %APPDATA%\Microsoft\Windows\SendTo\HyperLauncher.lnk
+fn send_to_link() -> Option<std::path::PathBuf> {
+    win::known_folder("{8983036C-27C0-404B-8F08-102D10DCFD74}").map(|d| std::path::Path::new(&d).join("HyperLauncher.lnk"))
+}
+
+#[tauri::command]
+fn take_sent_files(state: tauri::State<SentFiles>) -> Vec<String> {
+    std::mem::take(&mut *state.0.lock().unwrap())
+}
+
+#[tauri::command]
+fn get_send_to() -> bool {
+    send_to_link().is_some_and(|p| p.exists())
+}
+
+/// Adds or removes "HyperLauncher" in Explorer's Send to menu. Rewritten on every start, so it
+/// follows the program if it moves.
+#[tauri::command]
+fn set_send_to(enabled: bool) -> Result<(), String> {
+    let link = send_to_link().ok_or("not_found|SendTo")?;
+    if !enabled {
+        return match std::fs::remove_file(&link) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        };
+    }
+    // A development build only runs under `tauri dev`: leave the menu entry to the installed copy.
+    if cfg!(debug_assertions) {
+        return Ok(());
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    log::check("send to", win::make_shortcut(&link, &exe.to_string_lossy(), SEND_TO_ARG, "Add to HyperLauncher"))
+}
+
 /// Settings → search for devices: everything that could report a battery, and why it does not.
 #[tauri::command]
 async fn probe_devices() -> Result<status::Probe, String> {
@@ -625,7 +674,14 @@ fn main() {
 
     tauri::Builder::default()
         // Must be first: a second copy (e.g. the pinned taskbar icon) just shows this one.
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| show_launcher(app)))
+        // Files sent with Explorer's "Send to" arrive here as the second copy's arguments.
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            show_launcher(app);
+            let files = sent_files(&argv);
+            if !files.is_empty() {
+                let _ = app.emit("files-sent", files);
+            }
+        }))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
@@ -642,6 +698,7 @@ fn main() {
         .manage(gamepad_settings.clone())
         .manage(watcher.clone())
         .manage(MonitorChoice(Mutex::new("mouse".into())))
+        .manage(SentFiles(Mutex::new(sent_files(&std::env::args().collect::<Vec<_>>()))))
         .setup(move |app| {
             let handle = app.handle().clone();
             if let Ok(dir) = handle.path().app_local_data_dir() {
@@ -715,6 +772,9 @@ fn main() {
             hide_launcher,
             quit_app,
             get_status,
+            take_sent_files,
+            get_send_to,
+            set_send_to,
             probe_devices,
             set_volume,
             set_mute,
@@ -730,4 +790,17 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running the launcher");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sent_files;
+
+    #[test]
+    fn reads_files_sent_from_explorer() {
+        let argv = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(sent_files(&argv(&["hl.exe", "--add", "C:\\Games\\a.exe", "C:\\b.lnk"])), ["C:\\Games\\a.exe", "C:\\b.lnk"]);
+        assert!(sent_files(&argv(&["hl.exe"])).is_empty());
+        assert!(sent_files(&argv(&["hl.exe", "--hidden"])).is_empty());
+    }
 }

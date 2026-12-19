@@ -168,6 +168,8 @@
       <div class="row wrap"><button class="pill primary" data-import="games">${esc(t('importGames'))}</button><button class="pill" data-import="start">${esc(t('importStart'))}</button></div>
       <div class="row wrap">${H.GAME_STORES.map((s) => `<button class="pill small" data-import="${s}">${esc(H.STORE_NAMES[s])}</button>`).join('')}</div>
       ${switchRow('autoScan', t('autoScan'), c.autoScan)}
+      ${switchRow('sendTo', t('sendToLbl'), c.sendTo)}
+      <p class="note" data-el="sendToNote">${esc(t('sendToNote'))}</p>
       ${c.ignoredKeys.length ? `<p class="note">${esc(t('ignoredN', { n: c.ignoredKeys.length }))} <button class="link-btn" data-a="unignore">${esc(t('unignore'))}</button></p>` : ''}
       <h3>${esc(t('sEmulators'))}</h3>
       <p class="note">${esc(t('emuIntro'))}</p>
@@ -225,6 +227,20 @@
       on(el, 'change', (e) => { c.topbar[k] = e.target.checked; H.save(); H.statusShown(); H.renderStatus(); });
     }
     on('autoArt', 'change', (e) => { c.autoArt = e.target.checked; H.save(); });
+    on('sendTo', 'change', async (e) => {
+      const note = q('[data-el="sendToNote"]');
+      try {
+        await B.setSendTo(e.target.checked);
+        c.sendTo = e.target.checked;
+        H.save();
+        note.className = 'note';
+        note.textContent = t('sendToNote');
+      } catch (err) {
+        e.target.checked = !e.target.checked;
+        note.className = 'note bad';
+        note.textContent = I18n.error(err);
+      }
+    });
     on('trailers', 'change', (e) => { c.trailers = e.target.checked; H.save(); if (!c.trailers) H.stopTrailer(); });
 
     // Discord keybinds: pressed by the launcher, so any combination with a modifier works.

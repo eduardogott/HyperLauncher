@@ -93,6 +93,23 @@ pub fn lnk_target(path: &str) -> Option<String> {
     }
 }
 
+/// Writes a .lnk shortcut to `target` with `args`, using the program's own icon.
+pub fn make_shortcut(lnk: &Path, target: &str, args: &str, description: &str) -> Result<(), String> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).map_err(|e| e.to_string())?;
+        link.SetPath(&HSTRING::from(target)).map_err(|e| e.to_string())?;
+        link.SetArguments(&HSTRING::from(args)).map_err(|e| e.to_string())?;
+        link.SetDescription(&HSTRING::from(description)).map_err(|e| e.to_string())?;
+        link.SetIconLocation(&HSTRING::from(target), 0).map_err(|e| e.to_string())?;
+        if let Some(dir) = Path::new(target).parent() {
+            link.SetWorkingDirectory(&HSTRING::from(dir.as_os_str())).map_err(|e| e.to_string())?;
+        }
+        let file: IPersistFile = link.cast().map_err(|e| e.to_string())?;
+        file.Save(&HSTRING::from(lnk.as_os_str()), true).map_err(|e| e.to_string())
+    }
+}
+
 /// The folder behind a known-folder id such as {6D809377-6AF0-444B-8957-A3773F02200E}
 /// (Program Files), as used in Start menu app ids.
 pub fn known_folder(id: &str) -> Option<String> {

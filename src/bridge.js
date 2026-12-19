@@ -50,6 +50,10 @@ window.Bridge = (() => {
       onPlaytime: (cb) => T.event.listen('playtime', ({ payload }) => cb(payload)),
       onHidden: (cb) => T.event.listen('launcher-hidden', cb),
       getStatus: () => invoke('get_status'),
+      takeSentFiles: () => invoke('take_sent_files'),
+      onFilesSent: (cb) => T.event.listen('files-sent', ({ payload }) => cb(payload)),
+      getSendTo: () => invoke('get_send_to'),
+      setSendTo: (enabled) => invoke('set_send_to', { enabled }),
       probeDevices: () => invoke('probe_devices'),
       setVolume: (level) => invoke('set_volume', { level }),
       setMute: (mic, muted) => invoke('set_mute', { mic, muted }),
@@ -186,6 +190,10 @@ window.Bridge = (() => {
     onPlaytime: () => {},
     onHidden: () => {},
     getStatus: async () => ({ ...preview.status, volume: preview.status.volume }),
+    takeSentFiles: async () => [],
+    onFilesSent: () => {},
+    getSendTo: async () => !!preview.sendTo,
+    setSendTo: async (on) => { preview.sendTo = on; },
     probeDevices: async () => ({
       pc_battery: null,
       found: [

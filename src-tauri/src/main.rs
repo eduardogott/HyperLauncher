@@ -201,6 +201,12 @@ fn launch(target: String, args: Option<String>, work_dir: Option<String>, admin:
     log::check(&format!("launch {target}"), win::shell_open(&target, args.as_deref(), work_dir.as_deref(), admin.unwrap_or(false)))
 }
 
+/// Settings → search for devices: everything that could report a battery, and why it does not.
+#[tauri::command]
+async fn probe_devices() -> Result<status::Probe, String> {
+    tauri::async_runtime::spawn_blocking(status::probe).await.map_err(|e| e.to_string())
+}
+
 /// Volume, network, batteries and whether Discord is open, for the top bar.
 #[tauri::command]
 async fn get_status() -> Result<status::Status, String> {
@@ -709,6 +715,7 @@ fn main() {
             hide_launcher,
             quit_app,
             get_status,
+            probe_devices,
             set_volume,
             set_mute,
             send_keys,

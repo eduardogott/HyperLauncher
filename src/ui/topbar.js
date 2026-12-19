@@ -115,6 +115,43 @@
   };
   H.statusShown = () => { pollStatus(); pollMedia(); };
 
+  // ---------- Settings → search for devices ----------
+  const VIA = { xinput: 'probeVia.xinput', controller: 'probeVia.controller', bluetooth: 'probeVia.bluetooth', receiver: 'probeVia.receiver' };
+  H.probeDevices = async (note, list, btn) => {
+    btn.disabled = true;
+    note.className = 'note grow';
+    note.textContent = t('probeLooking');
+    list.innerHTML = '';
+    let r;
+    try {
+      r = await B.probeDevices();
+    } catch (e) {
+      note.className = 'note grow bad';
+      note.textContent = I18n.error(e);
+      return;
+    } finally {
+      btn.disabled = false;
+    }
+    const rows = r.found.map((d) => ({
+      icon: ICON[d.kind] || ICON.other,
+      name: d.name,
+      via: t(VIA[d.via] || 'probeVia.controller'),
+      value: d.state === 'ok' ? `${d.percent}%${d.charging ? ' ⚡' : ''}` : t('probeState.' + d.state),
+      ok: d.state === 'ok',
+    }));
+    if (r.pc_battery) rows.unshift({ icon: ICON.battery(r.pc_battery.percent, r.pc_battery.charging), name: t('thisPc'), via: t('probeVia.pc'), value: `${r.pc_battery.percent}%`, ok: true });
+    const shown = rows.filter((x) => x.ok).length;
+    if (!rows.length) {
+      note.className = 'note grow bad';
+      note.textContent = t('probeNone');
+    } else {
+      note.textContent = shown ? t('probeShown', { n: shown }) : t('probeNoLevels');
+    }
+    list.innerHTML = rows.length ? `<ul class="probe-list">${rows.map((x) => `<li>${x.icon}<span class="grow"><b>${esc(x.name)}</b><small>${esc(x.via)}</small></span><em class="${x.ok ? 'ok' : ''}">${esc(x.value)}</em></li>`).join('')}</ul>` : '';
+    H.announce(note.textContent);
+    pollStatus();
+  };
+
   // ---------- quick panel ----------
   H.panelOpen = () => els.qpanel.classList.contains('show');
   H.openPanel = () => {

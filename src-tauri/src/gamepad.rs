@@ -230,22 +230,29 @@ pub fn start(app: AppHandle, settings: GamepadSettings) {
                 while g.next_event().is_some() {} // keeps gilrs' view of each controller current
                 if rescan {
                     let mut power = vec![];
+                    let mut seen = vec![];
                     for (_, pad) in g.gamepads() {
                         if kind_of(pad.vendor_id()) == "xbox" {
                             continue;
                         }
-                        let (percent, charging) = match pad.power_info() {
-                            gilrs::PowerInfo::Discharging(p) => (Some(p), false),
-                            gilrs::PowerInfo::Charging(p) => (Some(p), true),
-                            gilrs::PowerInfo::Charged => (Some(100), true),
-                            _ => (None, false),
+                        let (percent, charging, state) = match pad.power_info() {
+                            gilrs::PowerInfo::Discharging(p) => (Some(p), false, "ok"),
+                            gilrs::PowerInfo::Charging(p) => (Some(p), true, "ok"),
+                            gilrs::PowerInfo::Charged => (Some(100), true, "ok"),
+                            gilrs::PowerInfo::Wired => (None, false, "wired"),
+                            _ => (None, false, "no_level"),
                         };
+                        let name = pad.name().to_string();
+                        seen.push(crate::status::Found { name: name.clone(), kind: "controller", via: "controller", percent, charging, state });
                         if percent.is_some() {
-                            power.push(crate::status::Device { name: pad.name().to_string(), kind: "controller", percent, charging });
+                            power.push(crate::status::Device { name, kind: "controller", percent, charging });
                         }
                     }
                     if let Ok(mut v) = crate::status::OTHER_PADS.lock() {
                         *v = power;
+                    }
+                    if let Ok(mut v) = crate::status::PADS_SEEN.lock() {
+                        *v = seen;
                     }
                 }
                 for (id, pad) in g.gamepads() {

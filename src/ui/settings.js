@@ -134,6 +134,8 @@
       <h3>${esc(t('sTopbar'))}</h3>
       <div class="row wrap">${switchRow('tbClock', t('tbClock'), c.topbar.clock)}${switchRow('tbStatus', t('tbStatus'), c.topbar.status)}${switchRow('tbMedia', t('tbMedia'), c.topbar.media)}</div>
       <p class="note">${esc(t('tbNote'))}</p>
+      <div class="row" style="margin-top:8px"><button class="pill" data-a="probe">${esc(t('probeBtn'))}</button><span class="note grow" data-el="probeNote"></span></div>
+      <div data-el="probeList"></div>
       <div class="field"><span>${esc(t('discordKeys'))}</span>
         <div class="row"><span class="note">${esc(t('discordMute'))}</span><div class="hotkey-box small" tabindex="0" data-dk="mute"></div>
           <span class="note">${esc(t('discordDeafen'))}</span><div class="hotkey-box small" tabindex="0" data-dk="deafen"></div></div></div>
@@ -417,6 +419,7 @@
           note.textContent = I18n.error(err);
         }
       }
+      if (act === 'probe') H.probeDevices(q('[data-el="probeNote"]'), q('[data-el="probeList"]'), e.target.closest('button'));
       if (act === 'logs') B.openLogs().catch((err) => H.toast(I18n.error(err)));
       if (act === 'close') H.closeModal();
       if (act === 'quit') B.quit();

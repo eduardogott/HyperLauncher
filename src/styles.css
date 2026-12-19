@@ -807,3 +807,10 @@ button:focus-visible, select:focus-visible, input:focus-visible, .hotkey-box:foc
 /* Close button in the top-right corner */
 .close-btn:hover { color: #fff; background: rgba(232, 72, 72, .75); border-color: transparent; }
 .icon-btn.close-btn svg { width: 16px; height: 16px; }
+.probe-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.probe-list li { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); margin-bottom: 6px; }
+.probe-list .grow { min-width: 0; display: flex; flex-direction: column; }
+.probe-list b, .probe-list small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.probe-list small { color: var(--text-dim); font-size: calc(11px * var(--ts)); }
+.probe-list em { font-style: normal; text-align: right; color: var(--text-dim); font-size: calc(12px * var(--ts)); max-width: 45%; }
+.probe-list em.ok { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }

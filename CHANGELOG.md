@@ -3,6 +3,9 @@
 The version number lives in `package.json` (the app reads it from there) and in `src-tauri/Cargo.toml`, and shows in the tooltip on the "HyperLauncher" name at the top of the screen.
 Scheme: `0.MINOR.PATCH` until version 1.0. See how to bump the version in the [README](README.md#versions).
 
+## 0.4.2 — 19/12/2026
+- **Search for devices**: Settings → Top bar and media → **Search for devices** lists every controller, Bluetooth device and wireless USB receiver it finds, with its battery level or the reason it has none (wired, paired but not connected, gives no level, or a 2.4 GHz receiver whose battery only its maker's app reads). When nothing is found it says so. Before, devices without a level were left out of the top bar without any explanation.
+
 ## 0.4.1 — 19/12/2026
 - **Clicking empty space no longer closes the launcher**: it used to, so a click meant only to close the quick panel or a menu closed everything. A **✕** button in the top-right corner closes it, as do `Esc`, the controller's B button and clicking another window.
 

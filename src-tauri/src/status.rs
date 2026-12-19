@@ -11,10 +11,12 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use windows::core::{GUID, PCWSTR};
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
-    SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo, SetupDiGetClassDevsW, SetupDiGetDevicePropertyW,
-    DIGCF_ALLCLASSES, DIGCF_PRESENT, SP_DEVINFO_DATA,
+    SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo, SetupDiGetClassDevsW, SetupDiGetDeviceInstanceIdW,
+    SetupDiGetDevicePropertyW, DIGCF_ALLCLASSES, DIGCF_PRESENT, SP_DEVINFO_DATA,
 };
-use windows::Win32::Devices::Properties::{DEVPKEY_Device_FriendlyName, DEVPROPTYPE};
+use windows::Win32::Devices::Properties::{
+    DEVPKEY_Device_BusReportedDeviceDesc, DEVPKEY_Device_DeviceDesc, DEVPKEY_Device_FriendlyName, DEVPROPTYPE,
+};
 use windows::Win32::Foundation::DEVPROPKEY;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
@@ -249,9 +251,23 @@ const BATTERY_KEY: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x104EA319_6
 const CLASS_KEY: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x2BD67D8B_8BEB_48D5_87E0_6CDA3428040A), pid: 10 };
 const CONNECTED_KEY: DEVPROPKEY = DEVPROPKEY { fmtid: GUID::from_u128(0x83DA6326_97A6_4088_9453_A1923F573B29), pid: 15 };
 
-/// Battery levels Windows knows for Bluetooth devices (the same ones Settings shows).
-fn bluetooth_batteries() -> Vec<Device> {
-    let mut out: Vec<Device> = vec![];
+/// One entry of Windows' device list, with what the battery code needs.
+struct DevNode {
+    id: String,
+    name: String,
+    battery: Option<u8>,
+    connected: Option<bool>,
+    class: Option<u32>,
+}
+
+fn utf16_prop(buf: &[u8]) -> String {
+    let w: Vec<u16> = buf.as_chunks::<2>().0.iter().map(|p| u16::from_le_bytes(*p)).collect();
+    String::from_utf16_lossy(&w).trim_end_matches('\0').trim().to_string()
+}
+
+/// Every device Windows has present (connected, or paired for Bluetooth).
+fn device_nodes() -> Vec<DevNode> {
+    let mut out = vec![];
     unsafe {
         let Ok(set) = SetupDiGetClassDevsW(None, PCWSTR::null(), None, DIGCF_PRESENT | DIGCF_ALLCLASSES) else {
             return out;
@@ -260,7 +276,11 @@ fn bluetooth_batteries() -> Vec<Device> {
             let mut ty = DEVPROPTYPE::default();
             let mut need = 0u32;
             SetupDiGetDevicePropertyW(set, info, key, &mut ty, Some(buf), Some(&mut need), 0).ok()?;
-            Some(need as usize)
+            Some((need as usize).min(buf.len()))
+        };
+        let text = |info: &SP_DEVINFO_DATA, key: &DEVPROPKEY| -> Option<String> {
+            let mut b = [0u8; 512];
+            prop(info, key, &mut b).map(|n| utf16_prop(&b[..n])).filter(|s| !s.is_empty())
         };
         let mut i = 0;
         loop {
@@ -269,36 +289,161 @@ fn bluetooth_batteries() -> Vec<Device> {
                 break;
             }
             i += 1;
+            let mut idb = [0u16; 400];
+            let mut need = 0u32;
+            let id = if SetupDiGetDeviceInstanceIdW(set, &info, Some(&mut idb), Some(&mut need)).is_ok() {
+                String::from_utf16_lossy(&idb[..(need as usize).saturating_sub(1).min(idb.len())])
+            } else {
+                String::new()
+            };
             let mut b = [0u8; 4];
-            let Some(n) = prop(&info, &BATTERY_KEY, &mut b).filter(|n| *n >= 1) else { continue };
-            let percent = b[0].min(100);
-            let _ = n;
+            let battery = prop(&info, &BATTERY_KEY, &mut b).filter(|n| *n >= 1).map(|_| b[0].min(100));
             let mut c = [0u8; 4];
-            if prop(&info, &CONNECTED_KEY, &mut c).is_some() && c[0] == 0 {
-                continue; // paired but not connected: the level would be old
-            }
-            let mut nb = [0u8; 512];
-            let name = prop(&info, &DEVPKEY_Device_FriendlyName, &mut nb)
-                .map(|len| {
-                    let w: Vec<u16> = nb[..len.min(512)].as_chunks::<2>().0.iter().map(|p| u16::from_le_bytes(*p)).collect();
-                    String::from_utf16_lossy(&w).trim_end_matches('\0').to_string()
-                })
-                .unwrap_or_default();
+            let connected = prop(&info, &CONNECTED_KEY, &mut c).map(|_| c[0] != 0);
             let mut cb = [0u8; 4];
-            let kind = prop(&info, &CLASS_KEY, &mut cb)
-                .and_then(|_| kind_from_class(u32::from_le_bytes(cb)))
-                .unwrap_or_else(|| kind_from_name(&name));
-            let name = clean_device_name(&name);
-            // One device shows up several times (hands-free, audio, …): keep one.
-            if let Some(d) = out.iter_mut().find(|d| d.name == name) {
-                d.percent = d.percent.max(Some(percent));
-                continue;
-            }
-            out.push(Device { name, kind, percent: Some(percent), charging: false });
+            let class = prop(&info, &CLASS_KEY, &mut cb).map(|_| u32::from_le_bytes(cb));
+            let name = text(&info, &DEVPKEY_Device_FriendlyName)
+                .or_else(|| text(&info, &DEVPKEY_Device_BusReportedDeviceDesc))
+                .or_else(|| text(&info, &DEVPKEY_Device_DeviceDesc))
+                .unwrap_or_default();
+            out.push(DevNode { id, name, battery, connected, class });
         }
         let _ = SetupDiDestroyDeviceInfoList(set);
     }
     out
+}
+
+fn kind_of_node(d: &DevNode) -> &'static str {
+    d.class.and_then(kind_from_class).unwrap_or_else(|| kind_from_name(&d.name))
+}
+
+/// Battery levels Windows knows for Bluetooth devices (the same ones Settings shows).
+fn bluetooth_batteries() -> Vec<Device> {
+    let mut out: Vec<Device> = vec![];
+    for d in device_nodes() {
+        let Some(percent) = d.battery else { continue };
+        if d.connected == Some(false) {
+            continue; // paired but not connected: the level would be old
+        }
+        let kind = kind_of_node(&d);
+        let name = clean_device_name(&d.name);
+        // One device shows up several times (hands-free, audio, …): keep one.
+        if let Some(x) = out.iter_mut().find(|x| x.name == name) {
+            x.percent = x.percent.max(Some(percent));
+            continue;
+        }
+        out.push(Device { name, kind, percent: Some(percent), charging: false });
+    }
+    out
+}
+
+/// A USB receiver for a 2.4 GHz mouse, keyboard or headset (only its maker's app reads the battery).
+pub fn is_receiver(id: &str, name: &str) -> bool {
+    let id = id.to_uppercase();
+    let n = name.to_lowercase();
+    let usb = id.starts_with("USB\\") || id.starts_with("HID\\");
+    let words = ["receiver", "receptor", "unifying", "lightspeed", "hyperspeed", "slipstream", "dongle", "wireless", "2.4"];
+    let not = ["bluetooth", "wi-fi", "wifi", "wlan", "network", "ethernet", "802.11", "xbox"];
+    usb && words.iter().any(|w| n.contains(w)) && !not.iter().any(|w| n.contains(w))
+}
+
+/// What a search for devices found, and why one has no battery level.
+#[derive(Serialize, Clone, Debug)]
+pub struct Found {
+    pub name: String,
+    pub kind: &'static str,
+    /// xinput, controller, bluetooth or receiver
+    pub via: &'static str,
+    pub percent: Option<u8>,
+    pub charging: bool,
+    /// ok, wired, no_level, off or receiver
+    pub state: &'static str,
+}
+
+#[derive(Serialize)]
+pub struct Probe {
+    pub pc_battery: Option<Battery>,
+    pub found: Vec<Found>,
+}
+
+/// Controllers seen by gilrs, with or without a battery level, for the device search.
+pub static PADS_SEEN: Mutex<Vec<Found>> = Mutex::new(Vec::new());
+
+fn xinput_found() -> Vec<Found> {
+    let mut out = vec![];
+    for slot in 0..4u32 {
+        let mut st = XINPUT_STATE::default();
+        if unsafe { XInputGetState(slot, &mut st) } != 0 {
+            continue;
+        }
+        let n = slot + 1;
+        for (dev, name, kind) in [(BATTERY_DEVTYPE_GAMEPAD, format!("Xbox {n}"), "controller"), (BATTERY_DEVTYPE_HEADSET, format!("Headset {n}"), "headset")] {
+            let mut info = XINPUT_BATTERY_INFORMATION::default();
+            if unsafe { XInputGetBatteryInformation(slot, dev, &mut info) } != 0 {
+                continue;
+            }
+            let (state, percent) = match info.BatteryType.0 {
+                0 => continue, // nothing there (no headset plugged into the controller)
+                1 => ("wired", None),
+                0xFF => ("no_level", None),
+                _ => ("ok", Some(xinput_level(info.BatteryLevel.0))),
+            };
+            out.push(Found { name, kind, via: "xinput", percent, charging: false, state });
+        }
+    }
+    out
+}
+
+/// Looks everywhere a battery level can come from and lists every device found.
+pub fn probe() -> Probe {
+    let mut found = xinput_found();
+    found.extend(PADS_SEEN.lock().map(|v| v.clone()).unwrap_or_default());
+
+    let nodes = device_nodes();
+    let mut bt: Vec<Found> = vec![];
+    for d in &nodes {
+        let up = d.id.to_uppercase();
+        let is_device = up.starts_with("BTHENUM\\DEV_") || up.starts_with("BTHLE\\DEV_");
+        if !is_device && d.battery.is_none() {
+            continue;
+        }
+        if d.name.is_empty() {
+            continue;
+        }
+        let name = clean_device_name(&d.name);
+        let off = d.connected == Some(false);
+        let percent = if off { None } else { d.battery };
+        if let Some(x) = bt.iter_mut().find(|x| x.name == name) {
+            x.percent = x.percent.max(percent);
+            if x.percent.is_some() {
+                x.state = "ok";
+            }
+            if !off && x.state == "off" {
+                x.state = "no_level";
+            }
+            continue;
+        }
+        if !is_device && percent.is_none() {
+            continue;
+        }
+        let state = if percent.is_some() { "ok" } else if off { "off" } else { "no_level" };
+        bt.push(Found { name, kind: kind_of_node(d), via: "bluetooth", percent, charging: false, state });
+    }
+    found.extend(bt);
+
+    let mut rx: Vec<Found> = vec![];
+    for d in &nodes {
+        if is_receiver(&d.id, &d.name) && !rx.iter().any(|x| x.name == d.name) {
+            rx.push(Found { name: d.name.clone(), kind: kind_from_name(&d.name), via: "receiver", percent: None, charging: false, state: "receiver" });
+        }
+    }
+    found.extend(rx);
+
+    // The top bar picks up what was just read.
+    if let Ok(mut c) = BT_CACHE.lock() {
+        *c = None;
+    }
+    Probe { pc_battery: pc_battery(), found }
 }
 
 /// "WH-1000XM4 Hands-Free AG" → "WH-1000XM4".
@@ -430,9 +575,19 @@ mod tests {
     }
 
     #[test]
-    fn xinput_steps_become_percentages() {
+    fn finds_receivers() {
+        assert!(is_receiver("USB\\VID_046D&PID_C52B\\5&1", "Logitech USB Receiver"));
+        assert!(is_receiver("HID\\VID_1532&PID_007B", "Razer HyperSpeed Dongle"));
+        assert!(!is_receiver("USB\\VID_8087&PID_0026", "Intel(R) Wireless Bluetooth(R)"));
+        assert!(!is_receiver("BTHENUM\\DEV_1234", "Wireless Mouse"));
+        assert!(!is_receiver("USB\\VID_045E&PID_02FE", "Xbox Wireless Adapter for Windows"));
+    }
+
+    #[test]
+        fn xinput_steps_become_percentages() {
         assert_eq!(xinput_level(0), 5);
         assert_eq!(xinput_level(3), 100);
     }
 }
+
 

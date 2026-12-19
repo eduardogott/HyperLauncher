@@ -50,6 +50,7 @@ window.Bridge = (() => {
       onPlaytime: (cb) => T.event.listen('playtime', ({ payload }) => cb(payload)),
       onHidden: (cb) => T.event.listen('launcher-hidden', cb),
       getStatus: () => invoke('get_status'),
+      probeDevices: () => invoke('probe_devices'),
       setVolume: (level) => invoke('set_volume', { level }),
       setMute: (mic, muted) => invoke('set_mute', { mic, muted }),
       sendKeys: (keys) => invoke('send_keys', { keys }),
@@ -185,6 +186,15 @@ window.Bridge = (() => {
     onPlaytime: () => {},
     onHidden: () => {},
     getStatus: async () => ({ ...preview.status, volume: preview.status.volume }),
+    probeDevices: async () => ({
+      pc_battery: null,
+      found: [
+        { name: 'Xbox 1', kind: 'controller', via: 'xinput', percent: null, charging: false, state: 'wired' },
+        { name: 'WH-1000XM4', kind: 'headset', via: 'bluetooth', percent: 15, charging: false, state: 'ok' },
+        { name: 'MX Master 3', kind: 'mouse', via: 'bluetooth', percent: null, charging: false, state: 'off' },
+        { name: '2.4G Wireless Receiver', kind: 'other', via: 'receiver', percent: null, charging: false, state: 'receiver' },
+      ],
+    }),
     setVolume: async (v) => { preview.status.volume = v; preview.status.muted = false; },
     setMute: async (mic, muted) => { preview.status[mic ? 'mic_muted' : 'muted'] = muted; },
     sendKeys: async () => {},

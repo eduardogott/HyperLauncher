@@ -7,7 +7,7 @@ Built with [Tauri 2](https://tauri.app): the UI is plain HTML/CSS/JS in `src/`; 
 
 | To | Do |
 | --- | --- |
-| Open / close | `Ctrl+Alt+Space` (change it in Settings), the tray icon, or the pinned taskbar icon. `Esc` or clicking another window closes it. |
+| Open / close | `Ctrl+Alt+Space` (change it in Settings), the tray icon, or the pinned taskbar icon. The **✕** in the top-right corner, `Esc` or clicking another window closes it. |
 | Launch | Click, or `Enter`. Type anything to search across all tabs; typos, initials (`cs2`) and each app's other names work. If it is already open, its window comes to the front (a green dot marks running items). |
 | Quick commands | In search: a sum (`12*3`, `2^10`) shows the result, Enter copies it; `lock`, `sleep`, `shut down`, `restart`, `sign out` (or in Portuguese); the last result searches the web. |
 | Move around | Arrow keys; mouse wheel in the carousel. `Ctrl+Tab` switches tab, `Ctrl+M` switches view. |

@@ -803,3 +803,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, .hotkey-box:foc
   .fav-star, .run-dot, .missing-mark, .st-bar path, .st-fill { forced-color-adjust: none; }
   .st-bar path, .st-fill { fill: Highlight; background: Highlight; }
 }
+
+/* Close button in the top-right corner */
+.close-btn:hover { color: #fff; background: rgba(232, 72, 72, .75); border-color: transparent; }
+.icon-btn.close-btn svg { width: 16px; height: 16px; }

@@ -3,6 +3,9 @@
 The version number lives in `package.json` (the app reads it from there) and in `src-tauri/Cargo.toml`, and shows in the tooltip on the "HyperLauncher" name at the top of the screen.
 Scheme: `0.MINOR.PATCH` until version 1.0. See how to bump the version in the [README](README.md#versions).
 
+## 0.4.1 — 19/12/2026
+- **Clicking empty space no longer closes the launcher**: it used to, so a click meant only to close the quick panel or a menu closed everything. A **✕** button in the top-right corner closes it, as do `Esc`, the controller's B button and clicking another window.
+
 ## 0.4.0 — 19/12/2026
 - **Top bar**: the clock, network (Wi-Fi strength or wired), volume, a muted microphone, the PC's battery and the battery of controllers, headsets, mice and keyboards sit at the top left, with what is playing next to them. Batteries come from Xbox controllers and headsets (XInput), other controllers, and Bluetooth devices that report their level to Windows; 2.4 GHz receivers only tell their maker's app. Below 20% the level turns amber. Each part can be hidden in Settings.
 - **Quick panel**: click the top bar, press ↑ at the top of the screen (also on the controller) or `Ctrl+Q` for media controls (previous, play/pause, next, with the cover), a volume slider, mute, the microphone switch and every battery level.

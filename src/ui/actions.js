@@ -90,8 +90,7 @@
 
   H.$('#pinnedBtn').addEventListener('click', () => (state.open ? H.hide() : B._show && B._show()));
 
-  // Clicking empty space closes the overlay
-  els.stage.addEventListener('click', (e) => {
-    if ([els.stage, els.tilesView, els.carouselView, els.track].includes(e.target)) H.hide();
-  });
+  // Clicking empty space does nothing (it used to close, which also happened when a click was
+  // only meant to close a menu); the ✕ in the corner, Esc or B closes.
+  H.$('#closeBtn').addEventListener('click', () => H.hide());
 })();

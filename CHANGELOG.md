@@ -3,6 +3,24 @@
 The version number lives in `package.json` (the app reads it from there) and in `src-tauri/Cargo.toml`, and shows in the tooltip on the "HyperLauncher" name at the top of the screen.
 Scheme: `0.MINOR.PATCH` until version 1.0. See how to bump the version in the [README](README.md#versions).
 
+## 0.4.0 — 19/12/2026
+- **Top bar**: the clock, network (Wi-Fi strength or wired), volume, a muted microphone, the PC's battery and the battery of controllers, headsets, mice and keyboards sit at the top left, with what is playing next to them. Batteries come from Xbox controllers and headsets (XInput), other controllers, and Bluetooth devices that report their level to Windows; 2.4 GHz receivers only tell their maker's app. Below 20% the level turns amber. Each part can be hidden in Settings.
+- **Quick panel**: click the top bar, press ↑ at the top of the screen (also on the controller) or `Ctrl+Q` for media controls (previous, play/pause, next, with the cover), a volume slider, mute, the microphone switch and every battery level.
+- **Spotify and other players**: whatever plays through Windows' media controls (Spotify first, then browsers and other players) shows in the top bar and the panel, and can be paused or skipped.
+- **Discord mute and deafen**: two buttons in the panel, shown while Discord is open. They press `Ctrl+Shift+M` and `Ctrl+Shift+D` (changeable in Settings), which must be set the same way in Discord → Settings → Keybinds.
+- **Game details**: right-click → **Details**, or the ⓘ button in the carousel, shows a Steam game's description, genres, release date, developer, Metacritic score, screenshots and trailers, from the Steam store (no key needed, kept for a week).
+- **Trailers in the carousel**: resting on a Steam game for a moment plays its trailer, muted, behind the cards. Turn it off in Settings → Cover art.
+- **Emulators and ROMs**: Settings → Emulators. Pick an emulator (RetroArch, Dolphin, PCSX2, DuckStation, PPSSPP, Cemu, Ryujinx, melonDS, mGBA, Project64, Snes9x or any other), its program and the folder with the games; the games found are offered like a store import, with tidy names ("Super Metroid (USA).sfc" becomes "Super Metroid"). Changing the emulator's options updates the games already added.
+- **Covers on import**: with a SteamGridDB key, imported games get their covers right away (can be turned off in Settings → Cover art).
+- **Windows settings in search**: typing "bluetooth", "sound", "display", "updates", "wifi", "mouse", "night light" and about 20 others (in English or Portuguese) opens that page of Windows Settings.
+- **Play statistics**: in the panel, or type "stats" in search: time played this week, this month and in all, a chart of hours per week and the most played games of the month and of all time. Time per day is counted from this version on.
+- **Interface sounds**: soft sounds when moving between items, switching tabs, opening menus and dialogs, going back, launching and typing on the on-screen keyboard. Volume and an off switch in Settings → Look.
+- **Light theme and text size**: Settings → Look has a light theme and a text size (90% to 150%) separate from the tile size.
+- **Screen readers and contrast**: tiles, cards, tabs and buttons have names screen readers read out (with "running", "favorite" and "not found"), the carousel announces the selected item, and Windows contrast themes are followed with solid colours and clear outlines.
+- **Less memory while hidden**: the page asks WebView2 to free memory when the launcher is hidden, and trailers and polling stop.
+- **Log file and diagnostics**: errors are written to a log file in `%LOCALAPPDATA%\app.hyperlauncher.desktop\logs`. Settings → Diagnostics copies versions, screens, devices and the end of the log for reporting a problem, or opens the log folder.
+- **Build**: GitHub Actions moved to `actions/checkout` and `actions/setup-node` v7. Trailers use [hls.js](https://github.com/video-dev/hls.js) (Apache-2.0), copied into `src/vendor` by `npm run vendor`.
+
 ## 0.3.0 — 17/12/2026
 - **On-screen keyboard for the controller**: press Y (or pick any text box) to type with the controller. A types, X erases, Y adds a space, LB is Shift, RB switches to symbols and accents, Menu is Done and B closes. It works with the mouse too.
 - **PlayStation and other controllers**: DualShock, DualSense, Switch Pro and generic gamepads now work, and the hints at the bottom show the right buttons (✕ ○ □ △ for PlayStation). Only Xbox/XInput controllers can open the launcher with **View + Menu** while it is hidden; the others work once it is open.

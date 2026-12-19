@@ -34,6 +34,7 @@
       if (score < bestScore) { bestScore = score; best = tl; }
     }
     if (best) { best.focus(); best.scrollIntoView({ block: 'nearest' }); }
+    return !!best;
   };
 
   // ---------- keyboard ----------
@@ -50,6 +51,8 @@
   });
 
   document.addEventListener('keydown', (e) => {
+    // Keys the launcher pressed itself (Discord's mute shortcut) are not for the launcher.
+    if (performance.now() < state.ignoreKeysUntil) return;
     H.setInput('keys');
     if (!B.native && e.ctrlKey && e.altKey && e.code === 'Space') {
       e.preventDefault();
@@ -67,6 +70,12 @@
       return;
     }
     if (els.ctx.classList.contains('show')) { if (e.key === 'Escape') H.closeCtx(); return; }
+    if (H.panelOpen && H.panelOpen()) {
+      if (e.key === 'Escape') { e.preventDefault(); H.closePanel(); }
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); H.focusStep(els.qpanel, e.key === 'ArrowUp' ? -1 : 1); }
+      return;
+    }
+    if (e.ctrlKey && (e.key === 'q' || e.key === 'Q')) { e.preventDefault(); H.openPanel(); return; }
 
     if (e.ctrlKey && ['Equal', 'NumpadAdd'].includes(e.code)) { e.preventDefault(); H.zoomStep(1); return; }
     if (e.ctrlKey && ['Minus', 'NumpadSubtract'].includes(e.code)) { e.preventDefault(); H.zoomStep(-1); return; }
@@ -101,8 +110,11 @@
     }
     if (ARROWS.includes(e.key)) {
       e.preventDefault();
-      if (mode === 'carousel') { if (e.key === 'ArrowLeft') H.step(-1); if (e.key === 'ArrowRight') H.step(1); }
-      else H.moveFocus(e.key);
+      if (mode === 'carousel') {
+        if (e.key === 'ArrowLeft') H.step(-1);
+        if (e.key === 'ArrowRight') H.step(1);
+        if (e.key === 'ArrowUp') H.openPanel();
+      } else if (!H.moveFocus(e.key) && e.key === 'ArrowUp' && H.focusedTile(els.grid)) H.openPanel();
       return;
     }
     if (e.key === 'Enter') {
@@ -156,9 +168,15 @@
     for (const [open, root, close] of [
       [els.modalBackdrop.classList.contains('show'), els.modal, H.closeModal],
       [els.ctx.classList.contains('show'), els.ctx, H.closeCtx],
+      [H.panelOpen && H.panelOpen(), els.qpanel, H.closePanel],
     ]) {
       if (!open) continue;
-      if (dir) H.focusStep(root, dir);
+      const el = document.activeElement;
+      // Left and right move a slider (volume) instead of leaving it.
+      if ((btn === 'left' || btn === 'right') && el && el.type === 'range' && root.contains(el)) {
+        btn === 'left' ? el.stepDown() : el.stepUp();
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      } else if (dir) H.focusStep(root, dir);
       else if (btn === 'a') padPress(root);
       else if (btn === 'b') close();
       return;
@@ -184,6 +202,7 @@
     if (btn === 'b') return state.query ? H.setQuery('') : H.hide();
     if (mode === 'carousel') {
       const a = H.visibleApps()[H.sel()];
+      if (btn === 'up') return H.openPanel();
       if (btn === 'left') H.step(-1);
       if (btn === 'right') H.step(1);
       if (btn === 'a' && a) H.activate(a);
@@ -191,7 +210,7 @@
       return;
     }
     const tile = H.focusedTile(els.grid);
-    if (arrow) H.moveFocus(arrow);
+    if (arrow && !H.moveFocus(arrow) && btn === 'up' && tile) return H.openPanel();
     if (btn === 'a') tile ? tile.click() : H.moveFocus('ArrowRight');
     if (btn === 'x' && tile && tile.dataset.id) {
       const a = H.appById(tile.dataset.id);

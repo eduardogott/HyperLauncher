@@ -24,9 +24,12 @@
     <div class="carousel-bg"><div class="bg-layer"></div><div class="bg-layer"></div></div>
 
     <header class="topbar">
-      <div class="brand">
-        <svg viewBox="0 0 20 20"><use href="#logo"/></svg>
-        <span>HyperLauncher</span>
+      <div class="top-left">
+        <div class="brand">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><use href="#logo"/></svg>
+          <span>HyperLauncher</span>
+        </div>
+        <div class="status-bar" id="statusBar" hidden></div>
       </div>
       <nav class="tabs" id="tabs"><span class="tab-indicator" id="tabIndicator"></span></nav>
       <div class="top-actions">
@@ -91,9 +94,11 @@
       <div class="grid folder-grid" id="folderGrid"></div>
     </div>
   </div>
-  <div class="ctx" id="ctx"></div>
-  <div class="modal-backdrop" id="modalBackdrop"><div class="modal" id="modal"></div></div>
-  <div class="toast" id="toast"></div>
+  <div class="ctx" id="ctx" role="menu"></div>
+  <div class="qpanel" id="qpanel" role="dialog" data-i18n-aria="panelTitle"></div>
+  <div class="sr-only" id="announce" aria-live="polite"></div>
+  <div class="modal-backdrop" id="modalBackdrop"><div class="modal" id="modal" role="dialog" aria-modal="true"></div></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <svg width="0" height="0" style="position:absolute">
     <defs>
@@ -122,6 +127,12 @@
   <script src="ui/importer.js"></script>
   <script src="ui/settings.js"></script>
   <script src="ui/osk.js"></script>
+  <script src="ui/topbar.js"></script>
+  <script src="ui/details.js"></script>
+  <script src="ui/emulators.js"></script>
+  <script src="ui/stats.js"></script>
+  <!-- sounds.js wraps functions of the files above, so it comes after them. -->
+  <script src="ui/sounds.js"></script>
   <script src="ui/main.js"></script>
 </body>
 </html>

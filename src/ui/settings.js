@@ -114,6 +114,10 @@
         <label class="field grow"><span>${esc(t('columnsLbl'))}</span><select data-el="columns">
           ${opt('auto', t('columnsAuto', { n: H.autoColumns() }), c.columns)}${H.COLUMNS.map((n) => opt(n, n, c.columns)).join('')}</select></label>
       </div>
+      <div class="row">
+        <label class="field grow"><span>${esc(t('themeLbl'))}</span><select data-el="theme">${opt('dark', t('themeDark'), c.theme)}${opt('light', t('themeLight'), c.theme)}</select></label>
+        <label class="field grow"><span>${esc(t('textSize'))}</span><select data-el="textScale">${H.TEXT_SCALES.map((s) => opt(s, Math.round(s * 100) + '%' + (s === 1 ? ' · ' + t('textNormal') : ''), c.textScale)).join('')}</select></label>
+      </div>
       <p class="note">${esc(t('scaleNote'))}</p>
       <div class="field"><span>${esc(t('accentLbl'))}</span>
         <div class="swatches" data-el="accents">${H.ACCENTS.map((col, i) => `<button class="swatch" data-accent="${i === 0 ? '' : col}" style="--c:${col}" title="${esc(col)}"></button>`).join('')}
@@ -125,6 +129,15 @@
       </div>
       ${switchRow('animations', t('animations'), c.animations)}
       ${switchRow('recent', t('showRecent'), c.recent.show)}
+      <div class="row">${switchRow('sounds', t('soundsLbl'), c.sounds)}
+        <label class="slider grow">${esc(t('soundVolume'))} <input type="range" min="0" max="1" step="0.1" data-el="soundVolume" value="${c.soundVolume}"></label></div>
+      <h3>${esc(t('sTopbar'))}</h3>
+      <div class="row wrap">${switchRow('tbClock', t('tbClock'), c.topbar.clock)}${switchRow('tbStatus', t('tbStatus'), c.topbar.status)}${switchRow('tbMedia', t('tbMedia'), c.topbar.media)}</div>
+      <p class="note">${esc(t('tbNote'))}</p>
+      <div class="field"><span>${esc(t('discordKeys'))}</span>
+        <div class="row"><span class="note">${esc(t('discordMute'))}</span><div class="hotkey-box small" tabindex="0" data-dk="mute"></div>
+          <span class="note">${esc(t('discordDeafen'))}</span><div class="hotkey-box small" tabindex="0" data-dk="deafen"></div></div></div>
+      <p class="note" data-el="dkNote">${esc(t('discordKeysNote'))}</p>
       <h3>${esc(t('sShortcut'))}</h3>
       <div class="row"><div class="hotkey-box" tabindex="0" data-el="hotkey"></div><button class="pill" data-a="hotkey">${esc(t('change'))}</button></div>
       <p class="note" data-el="hkNote"></p>
@@ -146,18 +159,26 @@
       <h3>${esc(t('sArt'))}</h3>
       <label class="field"><span>${esc(t('sgdbKey'))}</span><input type="password" data-el="sgdbKey" placeholder="${esc(t('sgdbKeyPh'))}" autocomplete="off" spellcheck="false"></label>
       <p class="note">${esc(t('sgdbNote'))}</p>
+      ${switchRow('autoArt', t('autoArt'), c.autoArt)}
+      ${switchRow('trailers', t('trailersLbl'), c.trailers)}
       <div class="row" style="margin-top:10px"><button class="pill" data-a="fetchart">${esc(t('fetchMissing'))}</button><span class="note grow" data-el="artNote"></span></div>
       <h3>${esc(t('sImport'))}</h3>
       <div class="row wrap"><button class="pill primary" data-import="games">${esc(t('importGames'))}</button><button class="pill" data-import="start">${esc(t('importStart'))}</button></div>
       <div class="row wrap">${H.GAME_STORES.map((s) => `<button class="pill small" data-import="${s}">${esc(H.STORE_NAMES[s])}</button>`).join('')}</div>
       ${switchRow('autoScan', t('autoScan'), c.autoScan)}
       ${c.ignoredKeys.length ? `<p class="note">${esc(t('ignoredN', { n: c.ignoredKeys.length }))} <button class="link-btn" data-a="unignore">${esc(t('unignore'))}</button></p>` : ''}
+      <h3>${esc(t('sEmulators'))}</h3>
+      <p class="note">${esc(t('emuIntro'))}</p>
+      ${H.emulatorSection()}
       <h3>${esc(t('sBackup'))}</h3>
       <div class="row"><button class="pill" data-a="export">${esc(t('backupExport'))}</button><button class="pill" data-a="import">${esc(t('backupImport'))}</button><span class="note grow" data-el="backupNote"></span></div>
       <p class="note">${esc(t('backupNote'))}</p>
       <h3>${esc(t('sUpdates'))}</h3>
       ${switchRow('autoUpdate', t('autoUpdate'), c.autoUpdate)}
       <div class="row" style="margin-top:10px"><button class="pill" data-a="checkupdate">${esc(t('checkNow'))}</button><span class="note grow" data-el="updNote">HyperLauncher ${esc(state.version)}</span></div>
+      <h3>${esc(t('sDiag'))}</h3>
+      <div class="row"><button class="pill" data-a="diag">${esc(t('diagCopy'))}</button><button class="pill" data-a="logs">${esc(t('diagLogs'))}</button><span class="note grow" data-el="diagNote"></span></div>
+      <p class="note">${esc(t('diagNote'))}</p>
       <div class="footer">
         ${B.native ? `<button class="pill danger left" data-a="quit">${esc(t('quit'))}</button>` : ''}
         <button class="pill primary" data-a="close">${esc(t('done'))}</button>
@@ -194,6 +215,39 @@
     on('accentPick', 'input', (e) => { c.accent = e.target.value; H.save(); H.applyLook(); drawAccent(); });
     on('wallDim', 'input', (e) => { c.wallpaperDim = +e.target.value; H.save(); H.applyLook(); });
     on('animations', 'change', (e) => { c.animations = e.target.checked; H.save(); H.applyLook(); });
+    on('theme', 'change', (e) => { c.theme = e.target.value; H.save(); H.applyLook(); });
+    on('textScale', 'change', (e) => { c.textScale = +e.target.value; H.save(); H.applyLook(); H.updateTabState(); });
+    on('sounds', 'change', (e) => { c.sounds = e.target.checked; H.save(); H.sound('open'); });
+    on('soundVolume', 'input', (e) => { c.soundVolume = +e.target.value; H.save(); H.sound('move'); });
+    for (const [el, k] of [['tbClock', 'clock'], ['tbStatus', 'status'], ['tbMedia', 'media']]) {
+      on(el, 'change', (e) => { c.topbar[k] = e.target.checked; H.save(); H.statusShown(); H.renderStatus(); });
+    }
+    on('autoArt', 'change', (e) => { c.autoArt = e.target.checked; H.save(); });
+    on('trailers', 'change', (e) => { c.trailers = e.target.checked; H.save(); if (!c.trailers) H.stopTrailer(); });
+
+    // Discord keybinds: pressed by the launcher, so any combination with a modifier works.
+    const dkNote = q('[data-el="dkNote"]');
+    const drawDk = () => m.querySelectorAll('[data-dk]').forEach((b) => { b.classList.remove('listening'); b.textContent = H.prettyKey(c.discordKeys[b.dataset.dk]); });
+    drawDk();
+    m.querySelectorAll('[data-dk]').forEach((box) => box.addEventListener('click', () => {
+      drawDk();
+      box.classList.add('listening');
+      box.textContent = t('hkPress');
+      H.hotkeyCapture = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key === 'Escape') { H.hotkeyCapture = null; drawDk(); return true; }
+        if (MODIFIER_KEYS.includes(e.key)) return true;
+        const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift'].filter(Boolean);
+        if (!mods.length && !/^F\d+$/.test(e.code)) { dkNote.textContent = t('hkAddMod'); return true; }
+        c.discordKeys[box.dataset.dk] = [...mods, keyName(e.code)].join('+');
+        H.hotkeyCapture = null;
+        H.save();
+        drawDk();
+        dkNote.textContent = t('discordKeysNote');
+        return true;
+      };
+    }));
 
     // Opening: shortcut and monitor
     const hkBox = q('[data-el="hotkey"]');
@@ -248,22 +302,9 @@
       const todo = c.apps.filter((a) => a.kind === 'game' && !a.cover && !a.image);
       if (!todo.length) { artNote.textContent = t('nothingMissing'); return; }
       btn.disabled = true;
-      let found = 0;
-      for (let i = 0; i < todo.length; i++) {
-        artNote.textContent = t('fetching', { i: i + 1, n: todo.length });
-        try {
-          if (H.applyArt(todo[i], await B.sgdbFetch(c.sgdbKey, todo[i]), false)) found++;
-        } catch (e) {
-          if (/^sgdb_(key|net)/.test(String(e))) { // no point trying the others
-            artNote.className = 'note grow bad';
-            artNote.textContent = I18n.error(e);
-            break;
-          }
-        }
-      }
-      H.save();
-      state.bgKey = null;
-      if (!artNote.classList.contains('bad')) artNote.textContent = t('fetchDone', { n: found });
+      const { found, error } = await H.fetchArt(todo, (i, n) => (artNote.textContent = t('fetching', { i, n })));
+      if (error) { artNote.className = 'note grow bad'; artNote.textContent = I18n.error(error); }
+      else artNote.textContent = t('fetchDone', { n: found });
       btn.disabled = false;
     }
 
@@ -324,6 +365,7 @@
     });
 
     m.addEventListener('click', async (e) => {
+      if (H.emulatorClick(e)) return;
       const imp = e.target.closest('[data-import]');
       if (imp) return H.openImport(imp.dataset.import);
       const btn = e.target.closest('[data-a]');
@@ -363,6 +405,19 @@
           note.textContent = I18n.error(err);
         }
       }
+      if (act === 'diag') {
+        const note = q('[data-el="diagNote"]');
+        try {
+          const extra = `Apps: ${c.apps.length}, tabs: ${c.tabs.length}, emulators: ${c.emulators.length}, controller: ${state.padKind}, language: ${I18n.lang}, size: ${Math.round(H.effectiveScale() * 100)}%`;
+          await navigator.clipboard.writeText(await B.diagnostics(extra));
+          note.className = 'note grow';
+          note.textContent = t('diagCopied');
+        } catch (err) {
+          note.className = 'note grow bad';
+          note.textContent = I18n.error(err);
+        }
+      }
+      if (act === 'logs') B.openLogs().catch((err) => H.toast(I18n.error(err)));
       if (act === 'close') H.closeModal();
       if (act === 'quit') B.quit();
     });

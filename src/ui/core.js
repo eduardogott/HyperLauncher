@@ -14,6 +14,7 @@ window.HL = (() => {
     ciTitle: $('#ciTitle'), ciMeta: $('#ciMeta'), ciActions: $('#ciActions'),
     hints: $('#hints'), ctx: $('#ctx'), toast: $('#toast'), drop: $('#dropOverlay'), dropTab: $('#dropTab'),
     modalBackdrop: $('#modalBackdrop'), modal: $('#modal'), hintTitle: $('#hintTitle'),
+    statusBar: $('#statusBar'), qpanel: $('#qpanel'), announce: $('#announce'),
     folderLayer: $('#folderLayer'), folderPanel: $('#folderPanel'), folderName: $('#folderName'), folderGrid: $('#folderGrid'),
   };
 
@@ -27,6 +28,7 @@ window.HL = (() => {
   // Names version 0.1.0 saved for the default tabs; these now follow the interface language.
   const OLD_DEFAULT_NAMES = { games: 'Games', office: 'Office', tools: 'Tools' };
   const SIZES = ['s', 'w', 't', 'l'];
+  const TEXT_SCALES = [0.9, 1, 1.15, 1.3, 1.5];
   const SCALES = [0.8, 0.9, 1, 1.1, 1.25, 1.35, 1.5, 1.75, 2];
   const COLUMNS = [6, 7, 8, 9, 10, 11, 12, 13, 14, 16];
   const LANGS = [['en', 'English'], ['pt-BR', 'Português (Brasil)']];
@@ -43,11 +45,12 @@ window.HL = (() => {
     shownAt: 0, busy: 0, hotkey: { hotkey: 'Ctrl+Alt+Space', ok: true }, ctxApp: null,
     folder: null, input: 'keys', padKind: 'xbox', monitorH: 1080, zoom: 1, update: null, version: '',
     running: new Set(), missing: new Set(), missingDismissed: false, newFound: [],
+    status: null, media: null, ignoreKeysUntil: 0,
   };
 
   const H = {
     B, t, $, els, state, config: null,
-    RECENT, RECENT_LIMIT, OLD_DEFAULT_NAMES, SIZES, SCALES, COLUMNS, LANGS, ART_FIELDS, ACCENTS, GAME_STORES, STORE_NAMES,
+    RECENT, RECENT_LIMIT, OLD_DEFAULT_NAMES, SIZES, SCALES, TEXT_SCALES, COLUMNS, LANGS, ART_FIELDS, ACCENTS, GAME_STORES, STORE_NAMES,
   };
 
   // ---------- small helpers ----------
@@ -136,7 +139,7 @@ window.HL = (() => {
     const folders = new Set(c.apps.filter(H.isFolder).map((f) => f.id));
     for (const a of c.apps) if (a.folder && (H.isFolder(a) || !folders.has(a.folder))) delete a.folder;
     c.recent = { show: true, mode: 'tiles', sort: 'recent', ...(c.recent || {}) };
-    c.version = 3;
+    c.version = 4;
     c.hotkey = c.hotkey || 'Ctrl+Alt+Space';
     c.language = c.language || 'auto';
     c.scale = c.scale ?? 'auto';
@@ -152,6 +155,17 @@ window.HL = (() => {
     c.monitor = c.monitor || 'mouse';
     c.webEngine = Quick.ENGINES.includes(c.webEngine) ? c.webEngine : 'google';
     c.ignoredKeys = Array.isArray(c.ignoredKeys) ? c.ignoredKeys : [];
+    // 0.4.0
+    c.theme = c.theme === 'light' ? 'light' : 'dark';
+    c.textScale = TEXT_SCALES.includes(+c.textScale) ? +c.textScale : 1;
+    c.sounds = c.sounds ?? true;
+    c.soundVolume = c.soundVolume ?? 0.4;
+    c.topbar = { clock: true, status: true, media: true, ...(c.topbar || {}) };
+    c.trailers = c.trailers ?? true;
+    c.autoArt = c.autoArt ?? true;
+    c.discordKeys = { mute: 'Ctrl+Shift+M', deafen: 'Ctrl+Shift+D', ...(c.discordKeys || {}) };
+    c.emulators = Array.isArray(c.emulators) ? c.emulators : [];
+    c.playlog = c.playlog && typeof c.playlog === 'object' && !Array.isArray(c.playlog) ? c.playlog : {};
     return c;
   };
 
@@ -165,6 +179,13 @@ window.HL = (() => {
   };
   /** Writes the settings now (before a backup, for example). */
   H.saveNow = () => { clearTimeout(saveTimer); return B.saveConfig(H.config); };
+
+  // ---------- screen readers ----------
+  /** Says something out loud with a screen reader (Narrator, NVDA), without showing it. */
+  H.announce = (msg) => {
+    els.announce.textContent = '';
+    setTimeout(() => (els.announce.textContent = msg), 30);
+  };
 
   // ---------- toast ----------
   let toastTimer;

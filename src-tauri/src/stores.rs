@@ -388,6 +388,11 @@ pub fn is_missing(item: &WatchItem) -> bool {
             return import::epic_install_dir(app).is_none_or(|d| !d.is_dir());
         }
     }
+    if let Some(rom) = item.rom.as_deref().filter(|r| !r.is_empty() && !r.starts_with("\\\\")) {
+        if !Path::new(rom).exists() {
+            return true;
+        }
+    }
     if let Some(dir) = item.dir.as_deref().filter(|d| !d.is_empty()) {
         if !Path::new(dir).is_dir() {
             return true;
@@ -447,7 +452,7 @@ mod tests {
 
     #[test]
     fn reports_missing_files_only_when_sure() {
-        let item = |target: &str, dir: Option<&str>| WatchItem { id: "x".into(), target: target.into(), key: None, dir: dir.map(String::from) };
+        let item = |target: &str, dir: Option<&str>| WatchItem { id: "x".into(), target: target.into(), key: None, dir: dir.map(String::from), rom: None };
         assert!(is_missing(&item("C:\\definitely\\not\\here.exe", None)));
         assert!(!is_missing(&item(&std::env::current_exe().unwrap().to_string_lossy(), None)));
         assert!(!is_missing(&item("https://example.com", None)));

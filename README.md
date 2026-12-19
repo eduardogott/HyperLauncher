@@ -16,15 +16,21 @@ Built with [Tauri 2](https://tauri.app): the UI is plain HTML/CSS/JS in `src/`; 
 | Add apps | Drag `.exe`, `.lnk` or `.url` files onto the window, click **+ Add app**, or import from Steam, Epic, GOG, EA, Ubisoft Connect, Battle.net, itch.io, Xbox / Microsoft Store or the Start menu (Settings, ⚙). New games are offered every few hours. |
 | Arrange | Drag tiles to reorder; drop one onto the middle of another to make a **folder**. Right-click a tile to resize it, make it a favorite (pinned to the top), choose its tabs, put it in a folder, run as admin, open its folder, edit or remove it. The button next to search sorts a tab by name, last played or play time. |
 | Cover art | Put your free [SteamGridDB](https://www.steamgriddb.com/profile/preferences/api) API key in Settings, then **Find missing covers**, or right-click a tile → **Get art from SteamGridDB**. |
+| Quick panel | Click the clock at the top left, press `↑` at the top (also on the controller) or `Ctrl+Q`: what is playing (Spotify and other players), volume, microphone, Discord mute/deafen and battery levels of controllers, headsets and Bluetooth devices. For Discord, set the same keys in Discord → Settings → Keybinds (defaults `Ctrl+Shift+M` / `Ctrl+Shift+D`, changeable in Settings). |
+| Details | Right-click → **Details** or ⓘ in the carousel: description, screenshots and trailers of Steam games. Resting on a Steam game in the carousel plays its trailer behind the cards. |
+| Emulators | Settings → **Emulators**: choose the emulator, its program and the game folder; the games found are added like any other. |
+| Statistics | Type `stats` in search, or open it from the quick panel: hours per week and the most played games. |
+| Windows settings | Type `bluetooth`, `sound`, `display`, `updates`… in search to open that page of Windows Settings. |
 | Recent | The **Recent** tab lists the 16 things opened last, by date or play time; hide it in Settings. |
 | Missing items | Uninstalled games and moved programs are greyed out; the **… not found** button at the top lists them for removal. |
-| Look | Settings: accent colour, background picture, animations, size, which monitor it opens on. |
+| Look | Settings: dark or light theme, accent colour, background picture, animations, size, text size, interface sounds, which monitor it opens on. Windows contrast themes are followed. |
 | Backup | Settings → **Save a backup…** / **Restore a backup…**: one file with apps, tabs, settings and images. |
 | Language | English or Portuguese (Brazil); follows the Windows regional format unless set in Settings. |
 | Updates | Checked automatically; an **Update to …** button appears at the top. |
 | Tabs | Settings: rename, reorder, add, delete; each tab remembers tiles or carousel. |
 | Start with Windows | Tray icon menu, or Settings. It then starts hidden in the tray. |
 | Quit | Tray icon menu → Quit. |
+| Problems | Settings → **Diagnostics**: copy diagnostic information, or open the log folder. |
 
 Settings live in `%APPDATA%\app.hyperlauncher.desktop\config.json`; cover art and icons are cached in `%LOCALAPPDATA%\app.hyperlauncher.desktop\images`.
 
@@ -78,6 +84,12 @@ If `cargo` isn't found in an older terminal, `.\tools\dev.ps1` (or `.\tools\dev.
 | `src/ui/importer.js` | Importing, new games, missing items, running and play time |
 | `src/ui/settings.js` | Settings, updates, backup |
 | `src/ui/osk.js` | On-screen keyboard |
+| `src/ui/topbar.js` | Clock, status icons, what is playing, quick panel |
+| `src/ui/details.js` | Game details and carousel trailers |
+| `src/ui/emulators.js` | Emulators and ROM folders |
+| `src/ui/stats.js` | Play statistics |
+| `src/ui/sounds.js` | Interface sounds; loaded after the files whose functions it wraps |
+| `src/vendor/` | Third-party files for the page (hls.js), copied from `node_modules` by `npm run vendor` |
 | `src/ui/main.js` | Startup; loaded last |
 | `src/search.js`, `calc.js`, `quick.js`, `sort.js` | Search, calculator, quick commands, sorting (no UI; tested in `tests/`) |
 | `src/i18n.js` | English and Portuguese texts |
@@ -89,9 +101,14 @@ If `cargo` isn't found in an older terminal, `.\tools\dev.ps1` (or `.\tools\dev.
 | `src-tauri/src/backup.rs` | Backup files |
 | `src-tauri/src/gamepad.rs` | Controllers (XInput and others) and the View + Menu shortcut |
 | `src-tauri/src/sgdb.rs` | SteamGridDB cover art |
+| `src-tauri/src/status.rs` | Volume, microphone, network, batteries, key presses (Discord) |
+| `src-tauri/src/media.rs` | What is playing (Windows media controls) |
+| `src-tauri/src/details.rs` | Game details from the Steam store |
+| `src-tauri/src/roms.rs` | Finding ROMs and tidying their names |
+| `src-tauri/src/log.rs` | Log file |
 | `src-tauri/src/win.rs` | `ShellExecute` launching, icon extraction, shortcuts, Windows language |
 | `tests/` | JavaScript tests (Rust tests sit next to the code) |
 
 ## License
 
-Code under the [MIT license](LICENSE).
+Code under the [MIT license](LICENSE). `src/vendor/hls.light.min.js` is [hls.js](https://github.com/video-dev/hls.js), under the Apache License 2.0 (`src/vendor/hls.js.LICENSE`).

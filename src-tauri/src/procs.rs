@@ -35,6 +35,9 @@ pub struct WatchItem {
     pub target: String,
     pub key: Option<String>,
     pub dir: Option<String>,
+    /// For games run by an emulator: the game file.
+    #[serde(default)]
+    pub rom: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -125,6 +128,30 @@ fn process_ids() -> Vec<u32> {
             loop {
                 if e.th32ProcessID > 4 {
                     out.push(e.th32ProcessID);
+                }
+                if Process32NextW(snap, &mut e).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snap);
+    }
+    out
+}
+
+/// True if a program with one of these file names (lowercase) is running.
+pub fn is_running_named(names: &[&str]) -> bool {
+    let mut out = false;
+    unsafe {
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return false };
+        let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        if Process32FirstW(snap, &mut e).is_ok() {
+            loop {
+                let len = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(e.szExeFile.len());
+                let name = String::from_utf16_lossy(&e.szExeFile[..len]).to_lowercase();
+                if names.contains(&name.as_str()) {
+                    out = true;
+                    break;
                 }
                 if Process32NextW(snap, &mut e).is_err() {
                     break;
@@ -287,10 +314,10 @@ mod tests {
 
     #[test]
     fn watches_install_folder_and_exe() {
-        let item = WatchItem { id: "a".into(), target: "steam://rungameid/1".into(), key: Some("steam:1".into()), dir: Some("D:\\SteamLibrary\\steamapps\\common\\Hades".into()) };
+        let item = WatchItem { id: "a".into(), target: "steam://rungameid/1".into(), key: Some("steam:1".into()), dir: Some("D:\\SteamLibrary\\steamapps\\common\\Hades".into()), rom: None };
         assert_eq!(watch_paths(&item), vec!["d:\\steamlibrary\\steamapps\\common\\hades\\".to_string()]);
         let exe = std::env::current_exe().unwrap();
-        let item = WatchItem { id: "b".into(), target: exe.to_string_lossy().into_owned(), key: None, dir: None };
+        let item = WatchItem { id: "b".into(), target: exe.to_string_lossy().into_owned(), key: None, dir: None, rom: None };
         assert_eq!(watch_paths(&item), vec![exe.to_string_lossy().to_lowercase()]);
     }
 }

@@ -81,8 +81,10 @@
   };
 
   /** Adds found apps to a tab, skipping ones already in the launcher. Returns how many were new. */
+  H.lastAdded = [];
   H.addInfos = (infos, tabId) => {
     let added = 0;
+    H.lastAdded = [];
     for (const info of infos) {
       const existing = info.key && H.config.apps.find((a) => a.key === info.key);
       if (existing) {
@@ -94,6 +96,7 @@
       const app = { id: H.uid(), size: 's', tabs: [tabId] };
       for (const [k, v] of Object.entries(info)) if (v != null) app[k] = v;
       H.config.apps.push(app);
+      H.lastAdded.push(app);
       added++;
     }
     H.save();

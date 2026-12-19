@@ -228,6 +228,26 @@ pub fn start(app: AppHandle, settings: GamepadSettings) {
             let mut gilrs_any = false;
             if let Some(g) = gilrs.as_mut() {
                 while g.next_event().is_some() {} // keeps gilrs' view of each controller current
+                if rescan {
+                    let mut power = vec![];
+                    for (_, pad) in g.gamepads() {
+                        if kind_of(pad.vendor_id()) == "xbox" {
+                            continue;
+                        }
+                        let (percent, charging) = match pad.power_info() {
+                            gilrs::PowerInfo::Discharging(p) => (Some(p), false),
+                            gilrs::PowerInfo::Charging(p) => (Some(p), true),
+                            gilrs::PowerInfo::Charged => (Some(100), true),
+                            _ => (None, false),
+                        };
+                        if percent.is_some() {
+                            power.push(crate::status::Device { name: pad.name().to_string(), kind: "controller", percent, charging });
+                        }
+                    }
+                    if let Ok(mut v) = crate::status::OTHER_PADS.lock() {
+                        *v = power;
+                    }
+                }
                 for (id, pad) in g.gamepads() {
                     gilrs_any = true;
                     let kind = kind_of(pad.vendor_id());

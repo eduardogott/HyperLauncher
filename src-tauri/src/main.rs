@@ -2,10 +2,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod backup;
+mod details;
 mod gamepad;
 mod import;
+mod log;
+mod media;
 mod procs;
+mod roms;
 mod sgdb;
+mod status;
 mod stores;
 mod win;
 
@@ -96,8 +101,23 @@ fn fit_to_monitor(app: &AppHandle, w: &WebviewWindow) {
     }
 }
 
+/// While hidden, WebView2 is asked to give back as much memory as it can.
+fn low_memory(w: &WebviewWindow, low: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+    };
+    use windows::core::Interface;
+    let _ = w.with_webview(move |wv| unsafe {
+        let level = if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+        if let Ok(c) = wv.controller().CoreWebView2().and_then(|c| c.cast::<ICoreWebView2_19>()) {
+            let _ = c.SetMemoryUsageTargetLevel(level);
+        }
+    });
+}
+
 fn show_launcher(app: &AppHandle) {
     let Some(w) = main_window(app) else { return };
+    low_memory(&w, false);
     fit_to_monitor(app, &w);
     let _ = w.show();
     let _ = w.unminimize();
@@ -108,6 +128,8 @@ fn show_launcher(app: &AppHandle) {
 fn hide_window(app: &AppHandle) {
     if let Some(w) = main_window(app) {
         let _ = w.hide();
+        let _ = w.emit("launcher-hidden", ());
+        low_memory(&w, true);
     }
 }
 
@@ -176,7 +198,109 @@ fn save_config(app: AppHandle, config: Value) -> Result<(), String> {
 
 #[tauri::command]
 fn launch(target: String, args: Option<String>, work_dir: Option<String>, admin: Option<bool>) -> Result<(), String> {
-    win::shell_open(&target, args.as_deref(), work_dir.as_deref(), admin.unwrap_or(false))
+    log::check(&format!("launch {target}"), win::shell_open(&target, args.as_deref(), work_dir.as_deref(), admin.unwrap_or(false)))
+}
+
+/// Volume, network, batteries and whether Discord is open, for the top bar.
+#[tauri::command]
+async fn get_status() -> Result<status::Status, String> {
+    tauri::async_runtime::spawn_blocking(status::get).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn set_volume(level: f32) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || status::set_volume(level)).await.map_err(|e| e.to_string())?
+}
+
+/// Mutes the speakers, or the microphone with `mic`.
+#[tauri::command]
+async fn set_mute(mic: bool, muted: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || status::set_mute(mic, muted)).await.map_err(|e| e.to_string())?
+}
+
+/// Presses a key combination (for Discord's mute and deafen keybinds).
+#[tauri::command]
+async fn send_keys(keys: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || log::check("send_keys", status::send_keys(&keys)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn now_playing(app: AppHandle) -> Result<Option<media::Media>, String> {
+    let dir = images_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || media::now_playing(&dir)).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn media_action(action: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || media::action(&action)).await.map_err(|e| e.to_string())?
+}
+
+/// Game files for an emulator: everything in `dir` with one of the extensions.
+#[tauri::command]
+async fn scan_roms(dir: String, exts: Vec<String>) -> Result<Vec<roms::Rom>, String> {
+    tauri::async_runtime::spawn_blocking(move || log::check("scan_roms", roms::scan(&PathBuf::from(dir), &exts)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Description, screenshots and trailers of a Steam game.
+#[tauri::command]
+async fn game_details(app: AppHandle, appid: String, lang: String) -> Result<Value, String> {
+    let dir = images_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || details::steam(&appid, &lang, &dir)).await.map_err(|e| e.to_string())?
+}
+
+/// Light or dark glass behind the page.
+#[tauri::command]
+fn set_theme(app: AppHandle, light: bool) {
+    if let Some(w) = main_window(&app) {
+        let _ = w.set_theme(Some(if light { tauri::Theme::Light } else { tauri::Theme::Dark }));
+    }
+}
+
+/// Errors from the page, so they end up in the log too.
+#[tauri::command]
+fn log_page(level: String, message: String) {
+    log::write(if level == "error" { "page-error" } else { "page" }, &message);
+}
+
+#[tauri::command]
+fn open_logs() -> Result<(), String> {
+    let dir = log::dir().ok_or("no log folder")?;
+    Command::new("explorer").arg(dir).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+fn windows_version() -> String {
+    let key = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE).open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+    let Ok(k) = key else { return "?".into() };
+    let get = |n: &str| k.get_value::<String, _>(n).unwrap_or_default();
+    let build: u32 = get("CurrentBuild").parse().unwrap_or(0);
+    let ubr: u32 = k.get_value("UBR").unwrap_or(0);
+    // Windows 11 still calls itself Windows 10 here.
+    let name = get("ProductName").replace("Windows 10", if build >= 22000 { "Windows 11" } else { "Windows 10" });
+    format!("{name} {} (build {build}.{ubr})", get("DisplayVersion"))
+}
+
+/// Text for "Copy diagnostic information": versions, screens, devices and the end of the log.
+#[tauri::command]
+async fn diagnostics(app: AppHandle, extra: String) -> Result<String, String> {
+    let monitors: Vec<String> =
+        list_monitors(app.clone()).iter().map(|m| format!("{} {}x{}{}", m.name, m.width, m.height, if m.primary { " (main)" } else { "" })).collect();
+    let st = tauri::async_runtime::spawn_blocking(status::get).await.map_err(|e| e.to_string())?;
+    let devices: Vec<String> = st.devices.iter().map(|d| format!("{} ({}) {:?}%", d.name, d.kind, d.percent)).collect();
+    Ok(format!(
+        "HyperLauncher {}\n{}\nWebView2 {}\nMonitors: {}\nDevices: {}\nNetwork: {}\n{}\n\n--- log ---\n{}",
+        app.package_info().version,
+        windows_version(),
+        tauri::webview_version().unwrap_or_else(|_| "?".into()),
+        monitors.join(", "),
+        if devices.is_empty() { "none with a battery".into() } else { devices.join(", ") },
+        st.net.kind,
+        extra.trim(),
+        log::tail(80),
+    ))
 }
 
 #[tauri::command]
@@ -202,7 +326,9 @@ async fn inspect_paths(app: AppHandle, paths: Vec<String>) -> Result<Vec<AppInfo
 #[tauri::command]
 async fn import_store(app: AppHandle, store: String) -> Result<Vec<AppInfo>, String> {
     let dir = images_dir(&app)?;
-    tauri::async_runtime::spawn_blocking(move || stores::import(&store, &dir)).await.map_err(|e| e.to_string())?
+    let what = format!("import {store}");
+    let r = tauri::async_runtime::spawn_blocking(move || stores::import(&store, &dir)).await.map_err(|e| e.to_string())?;
+    log::check(&what, r)
 }
 
 /// Ids of items whose program or game is no longer on this PC.
@@ -276,9 +402,10 @@ fn set_monitor_choice(state: tauri::State<MonitorChoice>, choice: String) {
 async fn export_backup(app: AppHandle, path: String) -> Result<(), String> {
     let config = read_config(&app).ok_or("no settings saved yet")?;
     let dir = images_dir(&app)?;
-    tauri::async_runtime::spawn_blocking(move || backup::export(&config, &dir, &PathBuf::from(path)))
+    let r = tauri::async_runtime::spawn_blocking(move || backup::export(&config, &dir, &PathBuf::from(path)))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    log::check("export_backup", r)
 }
 
 /// Restores a backup: the current settings are kept as config.before-import.json.
@@ -287,7 +414,8 @@ async fn import_backup(app: AppHandle, path: String) -> Result<(), String> {
     let dir = images_dir(&app)?;
     let config = tauri::async_runtime::spawn_blocking(move || backup::import(&PathBuf::from(path), &dir))
         .await
-        .map_err(|e| e.to_string())??;
+        .map_err(|e| e.to_string())
+        .and_then(|r| log::check("import_backup", r))?;
     if let Some(current) = config_path(&app).filter(|p| p.exists()) {
         let _ = fs::copy(&current, current.with_file_name("config.before-import.json"));
     }
@@ -310,9 +438,11 @@ fn import_image(app: AppHandle, path: String) -> Result<String, String> {
 async fn sgdb_fetch(app: AppHandle, key: String, name: String, target: Option<String>) -> Result<sgdb::Art, String> {
     let dir = images_dir(&app)?;
     let appid = target.as_deref().and_then(import::steam_appid_from_url);
-    tauri::async_runtime::spawn_blocking(move || sgdb::fetch(&key, &name, appid.as_deref(), &dir))
+    let what = format!("sgdb {name}");
+    let r = tauri::async_runtime::spawn_blocking(move || sgdb::fetch(&key, &name, appid.as_deref(), &dir))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    log::check(&what, r)
 }
 
 #[tauri::command]
@@ -391,7 +521,13 @@ fn set_zoom(app: AppHandle, scale: f64) -> Result<(), String> {
 
 #[tauri::command]
 async fn check_update(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
-    let update = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| format!("update|{e}"))?;
+    let update = app
+        .updater()
+        .map_err(|e| e.to_string())?
+        .check()
+        .await
+        .map_err(|e| format!("update|{e}"))
+        .map_err(|e| log::check::<()>("check_update", Err(e)).unwrap_err())?;
     Ok(update.map(|u| UpdateInfo { version: u.version.clone(), notes: u.body.clone() }))
 }
 
@@ -405,7 +541,9 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
         .await
         .map_err(|e| format!("update|{e}"))?
         .ok_or("update_none")?;
-    update.download_and_install(|_, _| {}, || {}).await.map_err(|e| format!("update|{e}"))?;
+    log::info(&format!("installing update {}", update.version));
+    let r = update.download_and_install(|_, _| {}, || {}).await.map_err(|e| format!("update|{e}"));
+    log::check("install_update", r)?;
     app.restart();
 }
 
@@ -500,13 +638,20 @@ fn main() {
         .manage(MonitorChoice(Mutex::new("mouse".into())))
         .setup(move |app| {
             let handle = app.handle().clone();
+            if let Ok(dir) = handle.path().app_local_data_dir() {
+                log::init(dir.join("logs"));
+            }
+            log::info(&format!("HyperLauncher {} started", handle.package_info().version));
             let config = read_config(&handle);
+            if config.as_ref().and_then(|c| c.get("theme")).and_then(|v| v.as_str()) == Some("light") {
+                set_theme(handle.clone(), true);
+            }
 
             let hotkey = config
                 .as_ref()
                 .and_then(|c| c.get("hotkey").and_then(|h| h.as_str()).map(String::from))
                 .unwrap_or_else(|| DEFAULT_HOTKEY.into());
-            let ok = register_hotkey(&handle, &hotkey).is_ok();
+            let ok = log::check("hotkey", register_hotkey(&handle, &hotkey)).is_ok();
             *handle.state::<HotkeyState>().0.lock().unwrap() = HotkeyStatus { hotkey, ok };
 
             let combo = config.as_ref().and_then(|c| c.get("gamepadOpen")).and_then(|v| v.as_bool()).unwrap_or(true);
@@ -530,7 +675,7 @@ fn main() {
             // Alt+F4 hides instead of quitting; Quit lives in the tray menu.
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                let _ = window.hide();
+                hide_window(window.app_handle());
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -563,6 +708,18 @@ fn main() {
             install_update,
             hide_launcher,
             quit_app,
+            get_status,
+            set_volume,
+            set_mute,
+            send_keys,
+            now_playing,
+            media_action,
+            scan_roms,
+            game_details,
+            set_theme,
+            log_page,
+            open_logs,
+            diagnostics,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the launcher");

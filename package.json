@@ -1,7 +1,7 @@
 {
   "name": "hyperlauncher",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Fullscreen app and game launcher for Windows",
   "license": "MIT",
   "repository": {
@@ -14,9 +14,11 @@
     "build": "tauri build",
     "ui": "node tools/serve.js src",
     "test": "node --test \"tests/*.test.js\"",
-    "set-version": "node tools/set-version.js"
+    "set-version": "node tools/set-version.js",
+    "vendor": "node tools/vendor.js"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2"
+    "@tauri-apps/cli": "^2",
+    "hls.js": "^1.7.5"
   }
 }

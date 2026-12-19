@@ -54,7 +54,7 @@
     } else {
       if (state.missing.has(a.id)) html += `<div class="ctx-note bad">${esc(t('missingTip'))}</div>`;
       const running = state.running.has(a.id);
-      html += btn('launch', running ? t('switchTo') : a.kind === 'game' ? t('play') : t('open')) + btn('admin', t('ctxRunAdmin')) + btn('location', t('ctxLocation')) + fav;
+      html += btn('launch', running ? t('switchTo') : a.kind === 'game' ? t('play') : t('open')) + btn('details', t('ctxDetails')) + btn('admin', t('ctxRunAdmin')) + btn('location', t('ctxLocation')) + fav;
       html += '<div class="sep"></div>' + sizes;
       if (a.folder) {
         html += '<div class="sep"></div>' + btn('unfolder', t('ctxOutOfFolder'));
@@ -94,6 +94,7 @@
     H.closeCtx();
     if (act === 'launch') return H.launch(a);
     if (act === 'admin') return H.launch(a, true);
+    if (act === 'details') return H.openDetails(a);
     if (act === 'location') return B.openLocation(a).then(() => H.hide()).catch((err) => H.toast(I18n.error(err)));
     if (act === 'edit') return H.openEdit(a);
     if (act === 'remove') return H.removeApp(a);

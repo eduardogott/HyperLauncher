@@ -4,6 +4,11 @@
   const { state, t, B } = H;
   if (B.native) document.body.classList.add('native');
 
+  // Errors in the page go to the log file too (Settings → Diagnostics).
+  const report = (msg) => B.logPage('error', String(msg).slice(0, 2000)).catch(() => {});
+  window.addEventListener('error', (e) => report(`${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`));
+  window.addEventListener('unhandledrejection', (e) => report(e.reason && (e.reason.stack || e.reason)));
+
   const loaded = await B.loadConfig().catch(() => null);
   I18n.setSystem(await B.systemLocale().catch(() => null));
   I18n.set(loaded && loaded.language);
@@ -19,7 +24,13 @@
   H.renderTabs();
   H.render();
   H.drawNotices();
-  B.onShown(H.onShown);
+  B.onShown(() => { H.onShown(); H.statusShown(); });
+  B.onHidden(() => {
+    // Hidden some other way (Alt+F4, the controller): stop what plays in the page.
+    if (state.open) H.hide();
+    H.closePanel();
+  });
+  H.startStatus();
   B.onFocusChanged((focused) => {
     // Behave like a menu: clicking another window or Alt+Tab closes it.
     if (!focused && state.open && !state.busy && performance.now() - state.shownAt > 400) H.hide();

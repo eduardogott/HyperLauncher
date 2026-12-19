@@ -37,6 +37,12 @@
       return;
     }
     if (q.quick === 'settings') return H.openSettings();
+    if (q.quick === 'stats') return H.openStats();
+    if (q.quick === 'winset') {
+      B.launch({ target: q.uri }).catch((e) => H.toast(I18n.error(e)));
+      H.hide();
+      return;
+    }
     const go = () => {
       H.hide();
       B.systemAction(q.quick).catch((e) => H.toast(I18n.error(e)));
@@ -52,6 +58,7 @@
     H.closeModal();
     H.closeFolder();
     H.osk.close();
+    H.closePanel && H.closePanel();
     els.search.blur();
     if (B.native) {
       B.hide();

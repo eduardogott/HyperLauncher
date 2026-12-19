@@ -1,6 +1,6 @@
 [package]
 name = "hyperlauncher"
-version = "0.3.0"
+version = "0.4.0"
 description = "Fullscreen app and game launcher for Windows"
 license = "MIT"
 repository = "https://github.com/eduardogott/HyperLauncher"
@@ -24,8 +24,23 @@ ureq = { version = "2", features = ["json"] }
 gilrs = "0.11"
 flate2 = "1"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
-windows = { version = "0.61", features = [
+webview2-com = "0.39"
+windows = { version = "0.62", features = [
+  "Foundation",
+  "Foundation_Collections",
+  "Media_Control",
+  "Storage_Streams",
+  "Win32_Devices_DeviceAndDriverInstallation",
+  "Win32_Devices_Properties",
   "Win32_Foundation",
+  "Win32_Media_Audio",
+  "Win32_Media_Audio_Endpoints",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
+  "Win32_NetworkManagement_WiFi",
+  "Win32_System_Power",
+  "Win32_System_SystemInformation",
+  "Win32_UI_Input_KeyboardAndMouse",
   "Win32_Globalization",
   "Win32_Graphics_Gdi",
   "Win32_Storage_FileSystem",

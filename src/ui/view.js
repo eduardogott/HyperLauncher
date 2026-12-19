@@ -34,6 +34,8 @@
     signout: '<path d="M10 4H5v16h5 M15 8l4 4-4 4 M19 12H9"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1"/>',
     web: '<circle cx="11" cy="11" r="6"/><path d="M16 16l5 5"/>',
+    winset: '<path d="M4 6h16 M4 12h16 M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/>',
+    stats: '<path d="M4 20V10 M10 20V4 M16 20v-7 M22 20H2"/>',
   };
   const quickIcon = (kind) => `<svg class="quick-icon" viewBox="0 0 24 24">${QUICK_ICONS[kind] || QUICK_ICONS.web}</svg>`;
 
@@ -47,8 +49,9 @@
       if (v !== null) out.push({ id: 'q:calc', kind: 'quick', quick: 'calc', value: Calc.format(v, I18n.lang), name: '= ' + Calc.format(v, I18n.lang) });
     }
     const cmds = Quick.commands(q).map((c) => ({ id: 'q:' + c, kind: 'quick', quick: c, name: t('cmd.' + c) }));
+    const pages = Quick.settingsPages(q).map((p) => ({ id: 'q:ws:' + p.id, kind: 'quick', quick: 'winset', uri: p.uri, name: t('winset', { page: t('winset.' + p.id) }) }));
     const strongApp = found.length && Search.score(found[0], q) >= 90;
-    if (strongApp) out.push(...found, ...cmds); else out.push(...cmds, ...found);
+    if (strongApp) out.push(...found, ...cmds, ...pages); else out.push(...cmds, ...found, ...pages);
     out.push({ id: 'q:web', kind: 'quick', quick: 'web', name: t('cmd.web', { q }) });
     return out;
   };
@@ -61,6 +64,7 @@
       b.className = 'tab' + (tb.virtual ? ' virtual' : '');
       b.dataset.id = tb.id;
       b.innerHTML = `${esc(H.tabName(tb))}<span class="count">${H.countIn(tb.id)}</span>`;
+      b.setAttribute('aria-label', `${H.tabName(tb)}, ${t('itemsN', { n: H.countIn(tb.id) })}`);
       b.addEventListener('click', () => H.setTab(tb.id));
       els.tabs.append(b);
     }
@@ -138,6 +142,10 @@
     if (state.folder) H.renderFolder();
   };
 
+  /** What a screen reader says for an item: name, store, and whether it is running, missing or a favorite. */
+  H.speakName = (a) => [H.displayName(a), H.isFolder(a) ? t('folderCount', { n: H.kidsOf(a).length }) : a.source,
+    state.running.has(a.id) && t('runningNow'), state.missing.has(a.id) && t('missingTip'), a.fav && t('favorite')].filter(Boolean).join(', ');
+
   const badges = (a) => `${a.fav ? '<span class="fav-star" aria-hidden="true">★</span>' : ''}${state.running.has(a.id) ? '<span class="run-dot"></span>' : ''}${state.missing.has(a.id) ? `<span class="missing-mark" title="${esc(t('missingTip'))}">!</span>` : ''}`;
 
   H.makeTile = (a, i) => {
@@ -168,6 +176,7 @@
         <span class="label">${esc(a.name)}</span>
         ${a.source ? `<span class="badge">${esc(a.source)}</span>` : ''}${badges(a)}`;
     }
+    b.setAttribute('aria-label', H.speakName(a));
     b.addEventListener('click', () => { if (!H.suppressClick()) H.activate(a); });
     b.addEventListener('contextmenu', (e) => H.openCtx(e, a));
     return b;
@@ -214,6 +223,7 @@
         if (a.source && !cover) inner += `<span class="badge">${esc(a.source)}</span>`;
       }
       c.innerHTML = inner + badges(a);
+      c.setAttribute('aria-label', H.speakName(a));
       c.addEventListener('click', () => (i === H.sel() ? H.activate(a) : H.select(i)));
       c.addEventListener('contextmenu', (e) => H.openCtx(e, a));
       els.track.append(c);
@@ -272,8 +282,10 @@
     els.ciMeta.textContent = [...info, `${s + 1} / ${list.length}`].filter(Boolean).join('  ·  ');
     const label = running ? esc(t('switchTo')) : a.kind === 'game' ? '▶&nbsp; ' + esc(t('play')) : esc(t('open'));
     els.ciActions.innerHTML = `<button class="play-btn" data-act="play">${label}</button>
-      <button class="ghost-btn" data-act="more" title="${esc(t('moreOptions'))}">•••</button>`;
+      ${H.isFolder(a) ? '' : `<button class="ghost-btn" data-act="details" title="${esc(t('ctxDetails'))}" aria-label="${esc(t('ctxDetails'))}">ⓘ</button>`}
+      <button class="ghost-btn" data-act="more" title="${esc(t('moreOptions'))}" aria-label="${esc(t('moreOptions'))}">•••</button>`;
     setBackground(a);
+    if (state.lastSpoken !== a.id) { state.lastSpoken = a.id; H.announce(H.speakName(a)); }
   };
 
   function setBackground(a) {
@@ -299,6 +311,7 @@
     if (!a) return;
     if (b.dataset.act === 'play') H.activate(a);
     if (b.dataset.act === 'more') H.openCtxAt(b, a, 'below');
+    if (b.dataset.act === 'details') H.openDetails(a);
   });
 
   H.select = (i) => {
@@ -410,6 +423,9 @@
     els.wall.style.backgroundImage = c.wallpaper ? `url("${H.url(c.wallpaper)}")` : '';
     root.setProperty('--wall-dim', H.clamp(+c.wallpaperDim || 0, 0, 0.9));
     document.body.classList.toggle('no-anim', !c.animations);
+    document.body.classList.toggle('light', c.theme === 'light');
+    root.setProperty('--ts', c.textScale || 1);
+    if (B.native && state.themeSet !== c.theme) { state.themeSet = c.theme; B.setTheme(c.theme === 'light').catch(() => {}); }
   };
 
   window.addEventListener('resize', () => {

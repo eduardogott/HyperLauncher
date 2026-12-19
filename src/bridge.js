@@ -48,6 +48,20 @@ window.Bridge = (() => {
       onGamepadKind: (cb) => T.event.listen('gamepad-kind', ({ payload }) => cb(payload)),
       onRunning: (cb) => T.event.listen('running', ({ payload }) => cb(payload)),
       onPlaytime: (cb) => T.event.listen('playtime', ({ payload }) => cb(payload)),
+      onHidden: (cb) => T.event.listen('launcher-hidden', cb),
+      getStatus: () => invoke('get_status'),
+      setVolume: (level) => invoke('set_volume', { level }),
+      setMute: (mic, muted) => invoke('set_mute', { mic, muted }),
+      sendKeys: (keys) => invoke('send_keys', { keys }),
+      nowPlaying: () => invoke('now_playing'),
+      mediaAction: (action) => invoke('media_action', { action }),
+      scanRoms: (dir, exts) => invoke('scan_roms', { dir, exts }),
+      gameDetails: (appid, lang) => invoke('game_details', { appid, lang }),
+      setTheme: (light) => invoke('set_theme', { light }),
+      logPage: (level, message) => invoke('log_page', { level, message }),
+      openLogs: () => invoke('open_logs'),
+      diagnostics: (extra) => invoke('diagnostics', { extra }),
+      pickFolder: () => invoke('plugin:dialog|open', { options: { multiple: false, directory: true } }),
     };
   }
 
@@ -116,6 +130,14 @@ window.Bridge = (() => {
   for (const n of ['Discord', 'Firefox']) sample.apps.find((x) => x.name === n).folder = 'f1';
 
   let shownCb = () => {};
+  const preview = {
+    status: {
+      volume: 0.6, muted: false, mic_muted: false, discord: true, battery: null,
+      net: { kind: 'wifi', name: 'Home', signal: 80 },
+      devices: [{ name: 'DualSense', kind: 'controller', percent: 70, charging: false }, { name: 'WH-1000XM4', kind: 'headset', percent: 15, charging: false }],
+    },
+    media: { app: 'Spotify.exe', title: 'Sample song', artist: 'Some band', playing: true, can_prev: true, can_next: true, thumb: null },
+  };
   const fakeGames = ['Portal 2', 'Celeste', 'Dead Cells'].map((name, i) => ({
     key: 'steam:' + i, name, target: 'steam://rungameid/' + i, kind: 'game', source: 'Steam',
   }));
@@ -161,6 +183,27 @@ window.Bridge = (() => {
     onGamepadKind: (cb) => { kindCb = cb; },
     onRunning: (cb) => setTimeout(() => cb(['a8']), 1500), // Hades II "is running"
     onPlaytime: () => {},
+    onHidden: () => {},
+    getStatus: async () => ({ ...preview.status, volume: preview.status.volume }),
+    setVolume: async (v) => { preview.status.volume = v; preview.status.muted = false; },
+    setMute: async (mic, muted) => { preview.status[mic ? 'mic_muted' : 'muted'] = muted; },
+    sendKeys: async () => {},
+    nowPlaying: async () => ({ ...preview.media }),
+    mediaAction: async (a) => { if (a === 'toggle') preview.media.playing = !preview.media.playing; },
+    scanRoms: async () => [
+      { path: 'C:\\ROMs\\SNES\\Super Metroid (USA).sfc', name: 'Super Metroid' },
+      { path: 'C:\\ROMs\\SNES\\Chrono Trigger (USA).sfc', name: 'Chrono Trigger' },
+    ],
+    gameDetails: async () => ({
+      name: 'Elden Ring', description: 'A new fantasy action RPG. Rise, Tarnished, and be guided by grace.',
+      genres: ['Action', 'RPG'], developers: ['FromSoftware'], released: '24 Feb, 2022', metacritic: 94,
+      screenshots: [], movies: [],
+    }),
+    setTheme: async () => {},
+    logPage: async () => {},
+    openLogs: async () => {},
+    diagnostics: async (extra) => `HyperLauncher preview\n${extra}`,
+    pickFolder: async () => null,
     _show: () => shownCb(),
   };
 })();

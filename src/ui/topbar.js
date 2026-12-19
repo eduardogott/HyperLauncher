@@ -109,11 +109,40 @@
     H.renderStatus();
     pollStatus();
     pollMedia();
-    setInterval(() => { if (state.open) H.renderStatus(); }, 15000); // clock
+    setInterval(() => { if (state.open) { H.renderStatus(); H.renderPlaying(); } }, 15000); // clock
+    H.renderPlaying();
     setInterval(pollStatus, 8000);
     setInterval(pollMedia, 2500);
   };
-  H.statusShown = () => { pollStatus(); pollMedia(); };
+  H.statusShown = () => { pollStatus(); pollMedia(); H.renderPlaying(); };
+
+  // ---------- the game that is open, at the top right ----------
+  const chip = H.$('#playingChip');
+  /** "23 min", "1 h 05 min". */
+  const sessionTime = (ms) => {
+    const m = Math.floor(ms / 60000);
+    if (m < 1) return t('justStarted');
+    if (m < 60) return `${m} min`;
+    return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+  };
+  H.renderPlaying = () => {
+    const since = state.runSince || new Map();
+    const open = [...since.entries()]
+      .map(([id, t0]) => ({ a: H.appById(id), t0 }))
+      .filter((x) => x.a && x.a.kind === 'game')
+      .sort((x, y) => y.t0 - x.t0);
+    const cur = open[0];
+    chip.hidden = !cur || !H.config.topbar.playing;
+    if (chip.hidden) return;
+    const { a, t0 } = cur;
+    const session = sessionTime(Date.now() - t0);
+    const total = Sort.playtime((a.playtime || 0) + (Date.now() - t0) / 1000, I18n.lang);
+    chip.dataset.id = a.id;
+    chip.innerHTML = `${ICON.controller}<span class="pc-name">${esc(a.name)}</span><span class="pc-time">${esc(session)}</span>${total ? `<small>${esc(t('totalTime', { time: total }))}</small>` : ''}`;
+    chip.title = t('playingTip', { name: a.name });
+    chip.setAttribute('aria-label', t('playingLabel', { name: a.name, session, total: total || session }));
+  };
+  chip.addEventListener('click', () => { const a = H.appById(chip.dataset.id); if (a) H.launch(a); });
 
   // ---------- Settings → search for devices ----------
   const VIA = { xinput: 'probeVia.xinput', controller: 'probeVia.controller', bluetooth: 'probeVia.bluetooth', receiver: 'probeVia.receiver' };

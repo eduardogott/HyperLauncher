@@ -814,3 +814,20 @@ button:focus-visible, select:focus-visible, input:focus-visible, .hotkey-box:foc
 .probe-list small { color: var(--text-dim); font-size: calc(11px * var(--ts)); }
 .probe-list em { font-style: normal; text-align: right; color: var(--text-dim); font-size: calc(12px * var(--ts)); max-width: 45%; }
 .probe-list em.ok { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* The open game and its play time, top right */
+.playing-chip {
+  display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px 0 12px; max-width: 360px; min-width: 0; cursor: pointer;
+  border-radius: 999px; font-size: calc(13px * var(--ts)); color: var(--text);
+  border: 1px solid color-mix(in srgb, #3ddc84 45%, transparent); background: color-mix(in srgb, #3ddc84 12%, rgba(var(--fg), .04));
+}
+.playing-chip[hidden] { display: none; }
+.playing-chip:hover { background: color-mix(in srgb, #3ddc84 22%, rgba(var(--fg), .06)); }
+.playing-chip .st-ic { color: #3ddc84; }
+.pc-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pc-time { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.playing-chip small { color: var(--text-dim); white-space: nowrap; font-size: calc(11px * var(--ts)); }
+body.light .playing-chip .st-ic { color: #16803c; }
+@media (max-width: 1500px) { .playing-chip small { display: none; } }
+@media (max-width: 1300px) { .pc-name { display: none; } }
+@media (forced-colors: active) { .playing-chip { border: 1px solid CanvasText; } }

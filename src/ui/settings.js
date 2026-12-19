@@ -132,7 +132,7 @@
       <div class="row">${switchRow('sounds', t('soundsLbl'), c.sounds)}
         <label class="slider grow">${esc(t('soundVolume'))} <input type="range" min="0" max="1" step="0.1" data-el="soundVolume" value="${c.soundVolume}"></label></div>
       <h3>${esc(t('sTopbar'))}</h3>
-      <div class="row wrap">${switchRow('tbClock', t('tbClock'), c.topbar.clock)}${switchRow('tbStatus', t('tbStatus'), c.topbar.status)}${switchRow('tbMedia', t('tbMedia'), c.topbar.media)}</div>
+      <div class="row wrap">${switchRow('tbClock', t('tbClock'), c.topbar.clock)}${switchRow('tbStatus', t('tbStatus'), c.topbar.status)}${switchRow('tbMedia', t('tbMedia'), c.topbar.media)}${switchRow('tbPlaying', t('tbPlaying'), c.topbar.playing)}</div>
       <p class="note">${esc(t('tbNote'))}</p>
       <div class="row" style="margin-top:8px"><button class="pill" data-a="probe">${esc(t('probeBtn'))}</button><span class="note grow" data-el="probeNote"></span></div>
       <div data-el="probeList"></div>
@@ -221,7 +221,7 @@
     on('textScale', 'change', (e) => { c.textScale = +e.target.value; H.save(); H.applyLook(); H.updateTabState(); });
     on('sounds', 'change', (e) => { c.sounds = e.target.checked; H.save(); H.sound('open'); });
     on('soundVolume', 'input', (e) => { c.soundVolume = +e.target.value; H.save(); H.sound('move'); });
-    for (const [el, k] of [['tbClock', 'clock'], ['tbStatus', 'status'], ['tbMedia', 'media']]) {
+    for (const [el, k] of [['tbClock', 'clock'], ['tbStatus', 'status'], ['tbMedia', 'media'], ['tbPlaying', 'playing']]) {
       on(el, 'change', (e) => { c.topbar[k] = e.target.checked; H.save(); H.statusShown(); H.renderStatus(); });
     }
     on('autoArt', 'change', (e) => { c.autoArt = e.target.checked; H.save(); });

@@ -160,7 +160,7 @@ window.HL = (() => {
     c.textScale = TEXT_SCALES.includes(+c.textScale) ? +c.textScale : 1;
     c.sounds = c.sounds ?? true;
     c.soundVolume = c.soundVolume ?? 0.4;
-    c.topbar = { clock: true, status: true, media: true, ...(c.topbar || {}) };
+    c.topbar = { clock: true, status: true, media: true, playing: true, ...(c.topbar || {}) };
     c.trailers = c.trailers ?? true;
     c.autoArt = c.autoArt ?? true;
     c.discordKeys = { mute: 'Ctrl+Shift+M', deafen: 'Ctrl+Shift+D', ...(c.discordKeys || {}) };

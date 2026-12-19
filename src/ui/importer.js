@@ -223,8 +223,18 @@
       if (a && (!a.lastLaunched || now - a.lastLaunched > 2 * 60 * 1000)) a.lastLaunched = now;
     }
     state.running = new Set(ids);
+    // When each one started, for "playing for 23 min" at the top right.
+    state.runSince = state.runSince || new Map();
+    for (const id of state.runSince.keys()) if (!state.running.has(id)) state.runSince.delete(id);
+    for (const id of ids) {
+      if (state.runSince.has(id)) continue;
+      const a = H.appById(id);
+      const launched = a && a.lastLaunched && now - a.lastLaunched < 10 * 60 * 1000 ? a.lastLaunched : now;
+      state.runSince.set(id, launched);
+    }
     H.save();
     if (state.open) H.refresh();
+    if (H.renderPlaying) H.renderPlaying();
   });
 
   B.onPlaytime((list) => {

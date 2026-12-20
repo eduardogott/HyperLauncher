@@ -33,7 +33,7 @@
   H.startStatus();
   // Send to: keep the menu entry pointing at this program, and add what was sent before it started.
   B.setSendTo(H.config.sendTo !== false).catch(() => {});
-  B.takeSentFiles().then((paths) => paths.length && H.addPaths(paths)).catch(() => {});
+  B.takeSentFiles().then((paths) => paths.length && H.addSentPaths(paths)).catch(() => {});
   B.onFocusChanged((focused) => {
     // Behave like a menu: clicking another window or Alt+Tab closes it.
     if (!focused && state.open && !state.busy && performance.now() - state.shownAt > 400) H.hide();

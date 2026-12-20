@@ -831,3 +831,13 @@ body.light .playing-chip .st-ic { color: #16803c; }
 @media (max-width: 1500px) { .playing-chip small { display: none; } }
 @media (max-width: 1300px) { .pc-name { display: none; } }
 @media (forced-colors: active) { .playing-chip { border: 1px solid CanvasText; } }
+
+/* Send to: which tab */
+.tab-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 14px; }
+.tab-pick-btn {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px 16px; border-radius: 12px; cursor: pointer; text-align: left;
+  border: 1px solid var(--line); background: rgba(var(--fg), .05); color: var(--text); font-size: calc(15px * var(--ts));
+}
+.tab-pick-btn span { font-size: calc(12px * var(--ts)); color: var(--text-dim); }
+.tab-pick-btn:hover, .tab-pick-btn:focus-visible { background: rgba(var(--fg), .12); }
+.tab-pick-btn.on { border-color: color-mix(in srgb, var(--accent) 60%, transparent); background: color-mix(in srgb, var(--accent) 16%, transparent); }

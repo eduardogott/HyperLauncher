@@ -117,8 +117,46 @@
   }
   H.addPaths = addPaths;
 
-  // Explorer → right-click → Send to → HyperLauncher.
-  B.onFilesSent((paths) => addPaths(paths));
+  /** Explorer → right-click → Send to → HyperLauncher: asks which tab they go to. */
+  H.addSentPaths = async (paths) => {
+    if (!paths || !paths.length) return;
+    let infos;
+    try {
+      infos = await B.inspectPaths(paths);
+    } catch (e) {
+      return H.toast(t('couldNotAdd', { e: I18n.error(e) }));
+    }
+    if (!infos.length) return;
+    const tabs = H.config.tabs;
+    const last = tabs.find((x) => x.id === H.config.sendToTab);
+    // Games found as games go to the games tab first; otherwise the tab used last time.
+    const pick = infos.every((i) => i.kind === 'game') ? H.gamesTab() : last || H.homeTab();
+    const names = infos.slice(0, 4).map((i) => i.name);
+    const more = infos.length - names.length;
+    const m = H.openModal(`
+      <h2>${esc(t('sendToTitle', { n: infos.length }))}</h2>
+      <p class="note">${esc(names.join(', '))}${more > 0 ? esc(t('andMore', { n: more })) : ''}</p>
+      <div class="tab-pick" role="group" aria-label="${esc(t('addTo'))}">
+        ${tabs.map((tb) => `<button class="tab-pick-btn${tb.id === pick.id ? ' on' : ''}" data-tab="${esc(tb.id)}"><b>${esc(H.tabName(tb))}</b><span>${esc(t('itemsN', { n: H.config.apps.filter((a) => a.tabs.includes(tb.id)).length }))}</span></button>`).join('')}
+      </div>
+      <div class="footer"><button class="pill" data-a="cancel">${esc(t('cancel'))}</button></div>`);
+    setTimeout(() => m.querySelector('.tab-pick-btn.on')?.focus(), 40);
+    m.addEventListener('click', (e) => {
+      if (e.target.closest('[data-a="cancel"]')) return H.closeModal();
+      const b = e.target.closest('[data-tab]');
+      if (!b) return;
+      const tab = tabs.find((x) => x.id === b.dataset.tab);
+      // Something added to a carousel tab (games) counts as a game: play time, the open-game chip.
+      const asGame = tab.mode === 'carousel' || tab === H.gamesTab();
+      const list = infos.map((i) => (asGame && i.kind !== 'game' ? { ...i, kind: 'game' } : i));
+      H.config.sendToTab = tab.id;
+      H.closeModal();
+      const n = H.addInfos(list, tab.id);
+      H.setTab(tab.id);
+      H.toast(n ? t('added', { n, name: list[0].name, tab: H.tabName(tab) }) : t('alreadyIn'));
+    });
+  };
+  B.onFilesSent((paths) => H.addSentPaths(paths));
 
   function showDrop(on) {
     els.dropTab.textContent = H.tabName(H.homeTab());

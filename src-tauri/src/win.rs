@@ -79,6 +79,78 @@ pub fn shell_open(target: &str, args: Option<&str>, dir: Option<&str>, admin: bo
     }
 }
 
+/// What a .lnk shortcut opens: the program, its arguments and the folder it starts in.
+pub struct Lnk {
+    pub target: String,
+    pub args: String,
+    pub dir: String,
+}
+
+/// Reads a .lnk shortcut. `None` when it cannot be read or points at nothing on disk (Store
+/// apps and Office's "advertised" shortcuts have no plain target).
+pub fn lnk_info(path: &str) -> Option<Lnk> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        let file: IPersistFile = link.cast().ok()?;
+        file.Load(PCWSTR(HSTRING::from(path).as_ptr()), STGM_READ).ok()?;
+        let text = |buf: &[u16]| {
+            let n = buf.iter().position(|c| *c == 0).unwrap_or(buf.len());
+            String::from_utf16_lossy(&buf[..n]).trim().to_string()
+        };
+        let mut t = [0u16; 1024];
+        link.GetPath(&mut t, std::ptr::null_mut(), 0).ok()?;
+        let target = text(&t);
+        if target.is_empty() || !Path::new(&target).exists() {
+            return None;
+        }
+        let mut a = [0u16; 2048];
+        let args = if link.GetArguments(&mut a).is_ok() { text(&a) } else { String::new() };
+        let mut d = [0u16; 1024];
+        let dir = if link.GetWorkingDirectory(&mut d).is_ok() { text(&d) } else { String::new() };
+        Some(Lnk { target, args, dir: expand_env(&dir) })
+    }
+}
+
+/// "%windir%\\system32" → "C:\\WINDOWS\\system32". Unknown names are left as they are.
+pub fn expand_env(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(i) = rest.find('%') {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 1..];
+        match after.find('%') {
+            Some(j) if j > 0 => match std::env::var(&after[..j]) {
+                Ok(v) => {
+                    out.push_str(&v);
+                    rest = &after[j + 1..];
+                }
+                Err(_) => {
+                    out.push('%');
+                    rest = after;
+                }
+            },
+            _ => {
+                out.push('%');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+#[cfg(test)]
+mod env_tests {
+    #[test]
+    fn expands_environment_names() {
+        let windir = std::env::var("windir").unwrap();
+        assert_eq!(super::expand_env("%windir%\\system32\\"), format!("{windir}\\system32\\"));
+        assert_eq!(super::expand_env("100% sure %NOPE_NOT_SET% x"), "100% sure %NOPE_NOT_SET% x");
+        assert_eq!(super::expand_env(""), "");
+    }
+}
+
 /// The program a .lnk shortcut points to.
 pub fn lnk_target(path: &str) -> Option<String> {
     unsafe {

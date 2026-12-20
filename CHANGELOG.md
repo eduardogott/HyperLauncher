@@ -3,6 +3,9 @@
 The version number lives in `package.json` (the app reads it from there) and in `src-tauri/Cargo.toml`, and shows in the tooltip on the "HyperLauncher" name at the top of the screen.
 Scheme: `0.MINOR.PATCH` until version 1.0. See how to bump the version in the [README](README.md#versions).
 
+## 0.4.5 — 20/12/2026
+- **Shortcuts become the real program**: a `.lnk` shortcut added with Send to or by dragging is replaced by the program it opens, with the shortcut's options and start folder; the shortcut's name and icon are kept. The item keeps working if the shortcut is deleted. Shortcuts with nothing on disk behind them (Store apps, some Office shortcuts) are still added as the shortcut. Items added earlier are not changed.
+
 ## 0.4.4 — 20/12/2026
 - **Send to asks for the tab**: files sent with Explorer's **Send to → HyperLauncher** now open a choice of tab (Games, Office, Tools or your own) instead of going to the first one. It starts on the tab picked last time, or on Games when everything sent is a game, and opens that tab afterwards. Items put in Games (or any carousel tab) count as games, so their play time shows at the top right.
 

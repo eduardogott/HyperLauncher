@@ -311,6 +311,14 @@ pub fn inspect(path: &str, images: &Path) -> AppInfo {
         }
     }
 
+    // A shortcut is replaced by what it opens, so the item keeps working if the shortcut is
+    // deleted and running detection sees the real program. Name and icon stay the shortcut's.
+    if ext == "lnk" {
+        if let Some(l) = win::lnk_info(path) {
+            return from_shortcut(name, l, cache_icon(path, images));
+        }
+    }
+
     AppInfo {
         key: format!("path:{}", path.to_lowercase()),
         name,
@@ -321,9 +329,39 @@ pub fn inspect(path: &str, images: &Path) -> AppInfo {
     }
 }
 
+/// The item for a shortcut's target. The key includes the arguments: two shortcuts to the same
+/// program with different options (a launcher and its games) are different items.
+fn from_shortcut(name: String, l: win::Lnk, icon: Option<String>) -> AppInfo {
+    let args = Some(l.args).filter(|a| !a.is_empty());
+    let key = match &args {
+        Some(a) => format!("path:{}|{}", l.target.to_lowercase(), a.to_lowercase()),
+        None => format!("path:{}", l.target.to_lowercase()),
+    };
+    AppInfo {
+        key,
+        name,
+        work_dir: Some(l.dir).filter(|d| !d.is_empty()),
+        target: l.target,
+        args,
+        kind: "app".into(),
+        icon,
+        ..Default::default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortcuts_become_their_target() {
+        let l = |args: &str| win::Lnk { target: "C:\\Games\\Hades\\Hades.exe".into(), args: args.into(), dir: "C:\\Games\\Hades".into() };
+        let a = from_shortcut("Hades".into(), l(""), None);
+        assert_eq!((a.target.as_str(), a.args, a.work_dir.as_deref(), a.key.as_str()), ("C:\\Games\\Hades\\Hades.exe", None, Some("C:\\Games\\Hades"), "path:c:\\games\\hades\\hades.exe"));
+        let b = from_shortcut("Hades (Vulkan)".into(), l("-vulkan"), None);
+        assert_eq!(b.args.as_deref(), Some("-vulkan"));
+        assert_ne!(a.key, b.key);
+    }
 
     fn temp_dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("hyperlauncher-test-{name}-{}", std::process::id()));
@@ -430,3 +468,4 @@ mod tests {
         let _ = fs::remove_dir_all(dir);
     }
 }
+
